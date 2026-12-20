@@ -11,48 +11,43 @@ interface TrashModalProps {
 const TrashModal: React.FC<TrashModalProps> = ({ onClose, onRestore }) => {
   const [items, setItems] = useState<TrashItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isConfirmingClear, setIsConfirmingClear] = useState(false);
 
   useEffect(() => {
-    loadTrash();
+    setIsLoading(true);
+    const unsub = dbService.subscribe<TrashItem>('trash', async (trashItems) => {
+      try {
+        const sorted = [...trashItems].sort((a, b) => new Date(b.deletedAt).getTime() - new Date(a.deletedAt).getTime());
+        const now = Date.now();
+        const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+        const validItems: TrashItem[] = [];
+
+        for (const item of sorted) {
+          if (now - new Date(item.deletedAt).getTime() > thirtyDays) {
+            await dbService.deleteItem('trash', item.id, true);
+          } else {
+            validItems.push(item);
+          }
+        }
+        setItems(validItems);
+      } catch (e) {
+        console.error("Failed to load trash", e);
+      } finally {
+        setIsLoading(false);
+      }
+    });
+    return () => unsub();
   }, []);
 
-  const loadTrash = async () => {
-    setIsLoading(true);
-    try {
-      const trashItems = await dbService.getAll<TrashItem>('trash');
-      // Sort by newest deleted first
-      trashItems.sort((a, b) => new Date(b.deletedAt).getTime() - new Date(a.deletedAt).getTime());
-      
-      // Auto-cleanup items older than 30 days
-      const now = Date.now();
-      const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-      const validItems = [];
-      
-      for (const item of trashItems) {
-        if (now - new Date(item.deletedAt).getTime() > thirtyDays) {
-           await dbService.deleteItem('trash', item.id, false);
-        } else {
-           validItems.push(item);
-        }
-      }
-      
-      setItems(validItems);
-    } catch (e) {
-      console.error("Failed to load trash", e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handePermanentDelete = async (id: string) => {
-    await dbService.deleteItem('trash', id, false);
+    await dbService.deleteItem('trash', id, true);
     setItems(prev => prev.filter(i => i.id !== id));
   };
 
   const handleEmptyTrash = async () => {
-    if (!window.confirm('Вы уверены? Это действие необратимо.')) return;
+    setIsConfirmingClear(false);
     for (const item of items) {
-       await dbService.deleteItem('trash', item.id, false);
+       await dbService.deleteItem('trash', item.id, true);
     }
     setItems([]);
   };

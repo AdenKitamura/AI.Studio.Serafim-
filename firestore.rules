@@ -1,0 +1,175 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(data) {
+      return isAuthenticated() && data.user_id == request.auth.uid;
+    }
+
+    function preservesOwner() {
+      return request.resource.data.user_id == resource.data.user_id
+        && (!('userId' in resource.data) || !('userId' in request.resource.data) || request.resource.data.userId == resource.data.userId);
+    }
+
+    function isValidOptStr(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() < maxLen);
+    }
+
+    function hasValidCommonStrings(data) {
+      return isValidOptStr(data, 'id', 256)
+        && isValidOptStr(data, 'user_id', 256)
+        && isValidOptStr(data, 'userId', 256)
+        && isValidOptStr(data, 'title', 50000)
+        && isValidOptStr(data, 'content', 50000)
+        && isValidOptStr(data, 'description', 50000)
+        && isValidOptStr(data, 'notes', 50000);
+    }
+
+    function isValidTask(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'dueDate', 128)
+        && isValidOptStr(data, 'reminderTime', 128)
+        && isValidOptStr(data, 'priority', 64)
+        && isValidOptStr(data, 'projectId', 256)
+        && isValidOptStr(data, 'columnId', 256)
+        && isValidOptStr(data, 'completedAt', 128)
+        && isValidOptStr(data, 'calendarEventId', 512);
+    }
+
+    function isValidThought(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'type', 64)
+        && isValidOptStr(data, 'author', 512)
+        && isValidOptStr(data, 'projectId', 256)
+        && isValidOptStr(data, 'boardId', 256)
+        && isValidOptStr(data, 'category', 256);
+    }
+
+    function isValidJournal(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'date', 64)
+        && isValidOptStr(data, 'mood', 64);
+    }
+
+    function isValidProject(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'color', 64);
+    }
+
+    function isValidHabit(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'color', 64);
+    }
+
+    function isValidChatSession(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'category', 128)
+        && isValidOptStr(data, 'projectId', 256)
+        && isValidOptStr(data, 'summary', 50000);
+    }
+
+    function isValidChatMessage(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'role', 64)
+        && isValidOptStr(data, 'image', 900000);
+    }
+
+    function isValidMemory(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'type', 64);
+    }
+
+    function isValidTrash(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'storeName', 128)
+        && isValidOptStr(data, 'deletedAt', 128);
+    }
+
+    function isValidUserProfile(data) {
+      return hasValidCommonStrings(data)
+        && isValidOptStr(data, 'migratedAt', 128);
+    }
+
+    // Health check and connection validation document
+    match /test/{docId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    // User profile and schema migration state
+    match /users/{userId} {
+      allow create: if isAuthenticated()
+        && (request.auth.uid == userId || request.resource.data.user_id == request.auth.uid)
+        && isValidUserProfile(request.resource.data);
+      allow read, delete: if isAuthenticated() && (request.auth.uid == userId || resource.data.user_id == request.auth.uid);
+      allow update: if isAuthenticated()
+        && (request.auth.uid == userId || resource.data.user_id == request.auth.uid)
+        && (!('user_id' in resource.data) || request.resource.data.user_id == resource.data.user_id)
+        && isValidUserProfile(request.resource.data);
+    }
+
+    // User-owned collections with strict isolation, immutable ownership, and <50k string caps
+    match /tasks/{taskId} {
+      allow create: if isOwner(request.resource.data) && isValidTask(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidTask(request.resource.data);
+    }
+
+    match /thoughts/{thoughtId} {
+      allow create: if isOwner(request.resource.data) && isValidThought(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidThought(request.resource.data);
+    }
+
+    match /journal/{journalId} {
+      allow create: if isOwner(request.resource.data) && isValidJournal(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidJournal(request.resource.data);
+    }
+
+    match /projects/{projectId} {
+      allow create: if isOwner(request.resource.data) && isValidProject(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidProject(request.resource.data);
+    }
+
+    match /habits/{habitId} {
+      allow create: if isOwner(request.resource.data) && isValidHabit(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidHabit(request.resource.data);
+    }
+
+    match /chat_sessions/{sessionId} {
+      allow create: if isOwner(request.resource.data) && isValidChatSession(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidChatSession(request.resource.data);
+
+      match /messages/{msgId} {
+        allow create: if isOwner(request.resource.data) && isValidChatMessage(request.resource.data);
+        allow read, delete: if isOwner(resource.data);
+        allow update: if isOwner(resource.data) && preservesOwner() && isValidChatMessage(request.resource.data);
+      }
+    }
+
+    match /memories/{memoryId} {
+      allow create: if isOwner(request.resource.data) && isValidMemory(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidMemory(request.resource.data);
+    }
+
+    match /trash/{trashId} {
+      allow create: if isOwner(request.resource.data) && isValidTrash(request.resource.data);
+      allow read, delete: if isOwner(resource.data);
+      allow update: if isOwner(resource.data) && preservesOwner() && isValidTrash(request.resource.data);
+    }
+  }
+}

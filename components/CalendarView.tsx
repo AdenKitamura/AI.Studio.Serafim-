@@ -5,13 +5,16 @@ import { format, eachDayOfInterval, isSameDay, isToday, addMonths, endOfWeek } f
 import { ru } from 'date-fns/locale/ru';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react';
 
+import { CalendarEvent } from '../services/googleService';
+
 interface CalendarViewProps {
   tasks: Task[];
   journal?: any[];
+  calendarEvents?: CalendarEvent[];
   onDateClick: (date: Date) => void;
 }
 
-const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onDateClick }) => {
+const CalendarView: React.FC<CalendarViewProps> = ({ tasks, calendarEvents = [], onDateClick }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
 
   const getMonthDays = () => {
@@ -55,12 +58,19 @@ const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onDateClick }) => {
         {days.map(day => {
           const isSelected = isSameDay(day, currentDate);
           const hasTasks = tasks.some(t => t.dueDate && isSameDay(new Date(t.dueDate), day));
+          const hasGoogleEvents = calendarEvents.some(e => {
+            const dateStr = e.start?.dateTime || e.start?.date;
+            return dateStr && isSameDay(new Date(dateStr), day);
+          });
           return (
             <button key={day.toISOString()} onClick={(e) => { e.stopPropagation(); onDateClick(day); setCurrentDate(day); }}
               className={`relative flex flex-col items-center justify-center h-10 rounded-xl transition-all border ${isSelected ? 'bg-[var(--accent)] text-[var(--text-on-accent)] border-transparent shadow-lg scale-110 z-10' : 'bg-transparent text-[var(--text-main)] border-transparent hover:bg-[var(--bg-main)] hover:border-[var(--border-color)]'} ${format(day, 'MM') !== format(currentDate, 'MM') && !isSelected ? 'opacity-10' : ''}`}
             >
               <span className={`text-[11px] font-black ${isSelected ? 'text-[var(--text-on-accent)]' : 'text-[var(--text-main)]'}`}>{format(day, 'd')}</span>
-              {hasTasks && <div className={`absolute bottom-1.5 w-1 h-1 rounded-full ${isSelected ? 'bg-white' : 'bg-[var(--text-muted)]'}`}></div>}
+              <div className="absolute bottom-1 flex items-center gap-0.5">
+                {hasTasks && <div className={`w-1 h-1 rounded-full ${isSelected ? 'bg-white' : 'bg-[var(--text-muted)]'}`}></div>}
+                {hasGoogleEvents && <div className="w-1 h-1 rounded-full bg-emerald-400"></div>}
+              </div>
             </button>
           );
         })}

@@ -24,7 +24,7 @@ class LoggerService {
 
   log(category: string, message: string, type: LogType = 'info', details?: any) {
     const newLog: SystemLog = {
-      id: Date.now().toString() + Math.random().toString(),
+      id: crypto.randomUUID(),
       timestamp: new Date().toLocaleTimeString(),
       message: `[${category}] ${message}`,
       type,

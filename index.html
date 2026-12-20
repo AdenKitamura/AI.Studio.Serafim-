@@ -13,13 +13,18 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Serafim" />
     
-    <link rel="apple-touch-icon" href="https://img.icons8.com/fluency/512/artificial-intelligence.png" />
-    <link rel="icon" type="image/png" href="https://img.icons8.com/fluency/512/artificial-intelligence.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=5" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=5" />
     
     <title>Serafim OS</title>
-    <link rel="manifest" href="/manifest.json" />
+    <meta name="description" content="Second Brain OS with AI Mentor, Task Management and Zettelkasten." />
+    <meta property="og:title" content="Serafim OS" />
+    <meta property="og:description" content="Second Brain OS with AI Mentor, Task Management and Zettelkasten." />
+    <meta property="og:image" content="/icon-512.png?v=5" />
 
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
     
     <style>
@@ -56,10 +61,9 @@
         -moz-osx-font-smoothing: grayscale;
       }
 
-      /* GPU Acceleration */
-      .glass-panel, .glass-card, header, .sticky, .fixed {
+      /* GPU Acceleration (Compositor optimization without memory leak) */
+      .glass-panel, .glass-card {
         transform: translate3d(0, 0, 0);
-        will-change: transform, opacity;
       }
 
       svg.lucide {
@@ -115,21 +119,7 @@
         padding-top: max(16px, var(--sat));
       }
     </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
-    "@google/genai": "https://esm.sh/@google/genai@^1.38.0",
-    "date-fns/": "https://esm.sh/date-fns@^4.1.0/",
-    "date-fns": "https://esm.sh/date-fns@^4.1.0",
-    "react/": "https://esm.sh/react@^19.2.3/",
-    "react": "https://esm.sh/react@^19.2.3",
-    "lucide-react": "https://esm.sh/lucide-react@^0.562.0",
-    "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@^2.91.0"
-  }
-}
-</script>
-</head>
+  </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/index.tsx"></script>

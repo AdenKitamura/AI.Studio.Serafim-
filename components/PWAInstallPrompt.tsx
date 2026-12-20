@@ -60,8 +60,8 @@ const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({ onClose }) => {
         </button>
 
         <div className="mb-8 relative inline-block">
-          <div className="w-24 h-24 bg-[var(--accent)] rounded-[2rem] flex items-center justify-center shadow-[0_0_50px_var(--accent-glow)] animate-pulse-soft overflow-hidden">
-             <img src="https://img.icons8.com/fluency/512/artificial-intelligence.png" className="w-full h-full object-cover" alt="Serafim Logo" />
+          <div className="w-24 h-24 bg-[#090d16] rounded-[2rem] flex items-center justify-center shadow-[0_0_50px_var(--accent-glow)] animate-pulse-soft overflow-hidden border border-white/10">
+             <img src="/icon-512.png?v=5" className="w-full h-full object-cover" alt="Serafim Logo" />
           </div>
           <div className="absolute -bottom-2 -right-2 bg-[var(--bg-main)] border border-[var(--border-color)] p-2 rounded-xl text-[var(--accent)]">
             <Download size={20} />

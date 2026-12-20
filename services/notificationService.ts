@@ -15,7 +15,7 @@ export const sendNotification = (title: string, body: string) => {
     navigator.serviceWorker.ready.then(registration => {
       registration.showNotification(title, {
         body,
-        icon: 'https://img.icons8.com/fluency/512/artificial-intelligence.png',
+        icon: '/icon-512.png?v=5',
         vibrate: [200, 100, 200, 100, 200],
         tag: 'serafim-alert',
         renotify: true,
@@ -26,7 +26,7 @@ export const sendNotification = (title: string, body: string) => {
     // Fallback
     new Notification(title, {
       body,
-      icon: 'https://img.icons8.com/fluency/512/artificial-intelligence.png',
+      icon: '/icon-512.png?v=5',
       vibrate: [200, 100, 200],
     } as any);
   }

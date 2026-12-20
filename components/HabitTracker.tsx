@@ -1,8 +1,10 @@
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Habit } from '../types';
 import { Plus, Check, X, Flame, Activity, TrendingUp } from 'lucide-react';
 import { format } from 'date-fns';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface HabitTrackerProps {
   habits: Habit[];
@@ -24,6 +26,8 @@ const HabitTracker: React.FC<HabitTrackerProps> = ({ habits, selectedDate, onTog
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newColor, setNewColor] = useState(COLORS[2]);
+
+  useBackHandler(isAdding, () => setIsAdding(false));
 
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
 
@@ -135,33 +139,53 @@ const HabitTracker: React.FC<HabitTrackerProps> = ({ habits, selectedDate, onTog
         </button>
       </div>
 
-      {isAdding && (
-        <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-2xl flex items-center justify-center p-6 animate-in fade-in duration-300">
-          <div className="w-full max-w-xs bg-[#0c0c0c] border border-white/10 rounded-[2.5rem] p-8 shadow-2xl relative">
-            <div className="flex justify-between items-center mb-8">
+      {isAdding && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed inset-0 z-[1000] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200"
+          onClick={() => setIsAdding(false)}
+        >
+          <div 
+            className="w-full max-w-sm my-auto max-h-[90dvh] overflow-y-auto bg-[#0d0d0d] border border-white/10 rounded-[2.5rem] p-6 sm:p-8 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-6">
               <span className="text-[10px] font-black text-[var(--accent)] uppercase tracking-widest">Создание привычки</span>
-              <button onClick={() => setIsAdding(false)} className="p-2 bg-white/5 rounded-full hover:bg-white/10"><X size={16} className="text-[var(--text-on-accent)]/50 hover:text-[var(--text-on-accent)]" /></button>
+              <button 
+                onClick={() => setIsAdding(false)} 
+                className="p-2 bg-white/5 rounded-full hover:bg-white/10 text-white/50 hover:text-white transition-colors cursor-pointer"
+                title="Закрыть"
+              >
+                <X size={16} />
+              </button>
             </div>
             
-            <div className="mb-8 text-center">
-                <div className="w-20 h-20 rounded-[2rem] mx-auto mb-6 flex items-center justify-center shadow-[0_0_30px_rgba(0,0,0,0.5)] transition-colors border border-white/5" style={{ backgroundColor: newColor }}>
-                    <Activity size={32} className="text-[var(--text-on-accent)] drop-shadow-md" />
+            <div className="mb-6 text-center">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-[1.75rem] mx-auto mb-5 flex items-center justify-center shadow-[0_0_30px_rgba(0,0,0,0.5)] transition-colors border border-white/5" style={{ backgroundColor: newColor }}>
+                    <Activity size={28} className="text-white drop-shadow-md" />
                 </div>
                 <input 
                   autoFocus
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="Название..."
-                  className="w-full bg-transparent text-2xl font-bold text-center text-[var(--text-on-accent)] outline-none placeholder:text-[var(--text-on-accent)]/10 border-b border-white/10 pb-4 focus:border-[var(--accent)] transition-colors"
+                  className="w-full bg-transparent text-xl sm:text-2xl font-bold text-center text-white outline-none placeholder:text-white/20 border-b border-white/10 pb-3 focus:border-[var(--accent)] transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newTitle.trim()) {
+                      onAdd({ id: crypto.randomUUID(), title: newTitle.trim(), color: newColor, completedDates: [], createdAt: Date.now() });
+                      setNewTitle(''); 
+                      setIsAdding(false);
+                    }
+                  }}
                 />
             </div>
 
-            <div className="flex gap-3 mb-10 justify-center flex-wrap">
+            <div className="flex gap-2.5 mb-8 justify-center flex-wrap">
               {COLORS.map(c => (
                 <button 
                   key={c} 
+                  type="button"
                   onClick={() => setNewColor(c)} 
-                  className={`w-8 h-8 rounded-full transition-all duration-300 ${newColor === c ? 'scale-125 ring-2 ring-white shadow-[0_0_15px_currentColor]' : 'opacity-30 hover:opacity-100 scale-90'}`} 
+                  className={`w-8 h-8 rounded-full transition-all duration-300 ${newColor === c ? 'scale-125 ring-2 ring-white shadow-[0_0_15px_currentColor]' : 'opacity-40 hover:opacity-100 scale-95'}`} 
                   style={{ backgroundColor: c, color: c }} 
                 />
               ))}
@@ -170,17 +194,20 @@ const HabitTracker: React.FC<HabitTrackerProps> = ({ habits, selectedDate, onTog
             <button 
               onClick={() => {
                 if(newTitle.trim()){
-                  onAdd({ id: Date.now().toString(), title: newTitle, color: newColor, completedDates: [], createdAt: new Date().toISOString() });
-                  setNewTitle(''); setIsAdding(false);
+                  onAdd({ id: crypto.randomUUID(), title: newTitle.trim(), color: newColor, completedDates: [], createdAt: Date.now() });
+                  setNewTitle(''); 
+                  setIsAdding(false);
                 }
               }}
-              className="w-full py-5 bg-white text-black rounded-2xl font-black uppercase tracking-widest active:scale-95 transition-all hover:bg-gray-200 shadow-xl flex items-center justify-center gap-2"
+              disabled={!newTitle.trim()}
+              className="w-full py-4 bg-white text-black rounded-2xl font-black uppercase tracking-widest active:scale-95 transition-all hover:bg-gray-200 shadow-xl flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
             >
               <TrendingUp size={16} />
               Запустить
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

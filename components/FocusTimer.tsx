@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Pause, RotateCcw, X, Maximize2, Minimize2, Plus, Trash2, Smartphone } from 'lucide-react';
+import { FocusConfig } from '../types';
 
 interface FocusTimerProps {
   onClose: () => void;
+  focusConfig?: FocusConfig | null;
 }
 
 interface TimerInstance {
@@ -13,7 +15,7 @@ interface TimerInstance {
   isActive: boolean;
 }
 
-const FocusTimer: React.FC<FocusTimerProps> = ({ onClose }) => {
+const FocusTimer: React.FC<FocusTimerProps> = ({ onClose, focusConfig }) => {
   const [timers, setTimers] = useState<TimerInstance[]>([
     { id: '1', label: 'Фокус', duration: 25, remaining: 25 * 60, isActive: false }
   ]);
@@ -21,8 +23,52 @@ const FocusTimer: React.FC<FocusTimerProps> = ({ onClose }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isLandscape, setIsLandscape] = useState(false);
   const intervalRef = useRef<number | null>(null);
+  const activeTimerIdRef = useRef<string>(activeTimerId);
+  activeTimerIdRef.current = activeTimerId;
+  const lastAppliedTriggerIdRef = useRef<number | null>(null);
 
   const activeTimer = timers.find(t => t.id === activeTimerId) || timers[0];
+
+  useEffect(() => {
+    if (!focusConfig?.autoStart) return;
+    if (lastAppliedTriggerIdRef.current === focusConfig.triggerId) return;
+    lastAppliedTriggerIdRef.current = focusConfig.triggerId;
+
+    const targetMinutes =
+      typeof focusConfig.duration === 'number' && Number.isFinite(focusConfig.duration) && focusConfig.duration > 0
+        ? Math.round(focusConfig.duration)
+        : 25;
+    const targetSeconds = targetMinutes * 60;
+    const nextLabel = focusConfig.label?.trim();
+
+    setTimers(prev => {
+      const targetId = prev.some(t => t.id === activeTimerIdRef.current)
+        ? activeTimerIdRef.current
+        : prev[0]?.id;
+      if (!targetId) {
+        return [
+          {
+            id: '1',
+            label: nextLabel || 'Фокус',
+            duration: targetMinutes,
+            remaining: targetSeconds,
+            isActive: true
+          }
+        ];
+      }
+      return prev.map(t =>
+        t.id === targetId
+          ? {
+              ...t,
+              duration: targetMinutes,
+              remaining: targetSeconds,
+              label: nextLabel || t.label,
+              isActive: true
+            }
+          : t
+      );
+    });
+  }, [focusConfig]);
 
   const playSound = (type: 'tick' | 'complete') => {
     try {
@@ -85,7 +131,7 @@ const FocusTimer: React.FC<FocusTimerProps> = ({ onClose }) => {
   };
 
   const addTimer = () => {
-      const newId = Date.now().toString();
+      const newId = crypto.randomUUID();
       setTimers([...timers, { id: newId, label: 'Новый', duration: 25, remaining: 25 * 60, isActive: false }]);
       setActiveTimerId(newId);
   };

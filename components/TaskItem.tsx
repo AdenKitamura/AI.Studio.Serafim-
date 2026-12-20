@@ -37,10 +37,23 @@ const TaskItem: React.FC<TaskItemProps> = ({ task, onToggle, onDelete, projectIn
             {task.title}
           </span>
           <div className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)] mt-1.5 flex-wrap">
-            {task.dueDate && (
-              <span className="flex items-center gap-1 bg-[var(--bg-main)] px-2 py-0.5 rounded-md border border-[var(--border-color)]">
-                <Clock size={10} />
-                {format(new Date(task.dueDate), 'd MMM, HH:mm', { locale: ru })}
+            {task.dueDate && (() => {
+              const hasExplicitTime = task.dueDate.includes('T') && !task.dueDate.endsWith('T00:00:00.000Z') && !task.dueDate.endsWith('T00:00:00Z');
+              const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate) || task.dueDate.endsWith('T00:00:00.000Z') || task.dueDate.endsWith('T00:00:00Z');
+              const displayDate = isDateOnly 
+                ? format(new Date(task.dueDate.slice(0, 10) + 'T12:00:00'), 'd MMM', { locale: ru })
+                : format(new Date(task.dueDate), 'd MMM, HH:mm', { locale: ru });
+              return (
+                <span className="flex items-center gap-1 bg-[var(--bg-main)] px-2 py-0.5 rounded-md border border-[var(--border-color)]">
+                  <Clock size={10} />
+                  {displayDate}
+                </span>
+              );
+            })()}
+            {task.calendarEventId && (
+              <span className="flex items-center gap-1 text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20" title="Синхронизировано с Google Calendar">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Google Calendar
               </span>
             )}
             <span className={`${priorityColor[task.priority]} px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border-color)]`}>

@@ -6,7 +6,8 @@ import {
   Calendar, 
   Folder, 
   BookOpen, 
-  Zap, 
+  FileText,
+  Brain,
   Settings, 
   History, 
   Activity, 
@@ -16,7 +17,8 @@ import {
   Clock,
   Trash2
 } from 'lucide-react';
-import { supabase } from '../services/supabaseClient';
+import { auth } from '../services/firebaseClient';
+import { signOut } from 'firebase/auth';
 
 interface SidebarProps {
   currentView: ViewState;
@@ -44,19 +46,35 @@ const Sidebar: React.FC<SidebarProps> = ({
   onClose
 }) => {
 
-  const menuItems = [
+  const mainItems = [
     { id: 'dashboard', label: 'Дашборд', icon: <LayoutDashboard size={20} /> },
-    { id: 'chat', label: 'Чат', icon: <MessageSquare size={20} /> },
-    { id: 'live', label: 'Live Режим', icon: <Mic size={20} />, action: onVoiceChat },
     { id: 'planner', label: 'Задачи', icon: <Calendar size={20} /> },
     { id: 'projects', label: 'Проекты', icon: <Folder size={20} /> },
-    { id: 'thoughts', label: 'Память', icon: <Zap size={20} /> },
+    { id: 'thoughts', label: 'Заметки', icon: <FileText size={20} /> },
+    { id: 'memories', label: 'Память', icon: <Brain size={20} /> },
     { id: 'journal', label: 'Дневник', icon: <BookOpen size={20} /> },
+  ];
+
+  const actionItems = [
+    { id: 'focus', label: 'Фокус-Таймер', icon: <Clock size={20} />, action: onStartFocus },
+    { id: 'trash', label: 'Корзина', icon: <Trash2 size={20} />, action: onOpenTrash },
+    { id: 'chat', label: 'Чат', icon: <MessageSquare size={20} /> },
+    { id: 'live', label: 'Live Режим', icon: <Mic size={20} />, action: onVoiceChat },
     { id: 'analytics', label: 'Аналитика', icon: <Activity size={20} /> },
   ];
 
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await signOut(auth);
     window.location.reload();
   };
 
@@ -66,34 +84,40 @@ const Sidebar: React.FC<SidebarProps> = ({
     } else {
       onNavigate(item.id as ViewState);
     }
-    // onClose removed to prevent immediate unmounting of opened modals
+    if (isOpen) {
+      onClose();
+    }
   };
 
   return (
     <>
-      {/* Mobile Backdrop */}
+      {/* Backdrop for mobile & overlays */}
       {isOpen && (
         <div 
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] md:hidden animate-in fade-in"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] animate-in fade-in gpu-layer lg:hidden cursor-pointer"
           onClick={onClose}
+          aria-label="Закрыть меню"
         />
       )}
 
       <aside 
         className={`
-          fixed top-0 left-0 z-[100] w-72 h-[100dvh] bg-[var(--bg-main)] border-r border-[var(--border-color)] 
-          transition-transform duration-300 ease-in-out md:translate-x-0 md:static md:flex flex-col
-          ${isOpen ? 'translate-x-0' : '-translate-x-full'}
+          fixed top-0 left-0 z-[100] h-[100dvh] bg-[var(--bg-main)] border-r border-[var(--border-color)] 
+          transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col shrink-0 gpu-layer
+          lg:static
+          ${isOpen 
+            ? 'w-72 translate-x-0 shadow-2xl lg:shadow-none opacity-100 pointer-events-auto' 
+            : 'w-72 -translate-x-full lg:w-0 lg:translate-x-0 lg:overflow-hidden lg:border-r-0 lg:opacity-0 pointer-events-none'}
         `}
       >
         {/* Glow Effect */}
         <div className="absolute top-0 left-0 w-full h-64 bg-[var(--accent)]/5 blur-3xl pointer-events-none" />
 
         {/* Header / Logo */}
-        <div className="p-8 pb-6 flex items-center justify-between relative z-10">
+        <div className="p-6 pb-4 flex items-center justify-between relative z-10 shrink-0 border-b border-[var(--border-color)]/20 min-w-[18rem]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[var(--accent)] to-indigo-600 flex items-center justify-center text-[var(--text-on-accent)] shadow-lg shadow-[var(--accent-glow)]">
-               <span className="font-black text-lg">S</span>
+            <div className="w-10 h-10 rounded-2xl bg-[#090d16] border border-white/10 overflow-hidden flex items-center justify-center shadow-lg shadow-[var(--accent-glow)]">
+               <img src="/icon-192.png?v=5" alt="Serafim" className="w-full h-full object-cover" />
             </div>
             <div>
                <h1 className="font-bold text-xl tracking-tight text-[var(--text-main)] leading-none">
@@ -104,30 +128,32 @@ const Sidebar: React.FC<SidebarProps> = ({
                </span>
             </div>
           </div>
-          {/* Close Button (Mobile Only) */}
+          {/* Close Button - Always available and clickable */}
           <button 
             onClick={onClose}
-            className="md:hidden p-2 text-[var(--text-muted)] hover:text-[var(--text-on-accent)]"
+            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-item)] rounded-xl transition-all active:scale-95 flex items-center justify-center cursor-pointer"
+            title="Закрыть меню (Esc)"
+            aria-label="Закрыть меню"
           >
-            <X size={24} />
+            <X size={20} />
           </button>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-4 space-y-2 overflow-y-auto no-scrollbar py-4">
+        <nav className="flex-1 px-4 space-y-1 overflow-y-auto min-h-0 no-scrollbar pb-6">
           
-          <div className="px-4 mb-2 text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] opacity-40">
-             Меню
+          <div className="px-4 mt-2 mb-2 text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] opacity-40">
+             Основное
           </div>
 
-          {menuItems.map((item) => {
+          {mainItems.map((item) => {
             const isActive = currentView === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => handleItemClick(item)}
                 className={`
-                  w-full flex items-center gap-4 px-4 py-3.5 rounded-2xl transition-all duration-200 group relative overflow-hidden
+                  w-full flex items-center gap-4 px-4 py-3 rounded-2xl transition-all duration-200 group relative overflow-hidden
                   ${isActive 
                     ? 'bg-[var(--accent)] text-[var(--text-on-accent)] shadow-lg shadow-[var(--accent-glow)]' 
                     : 'text-[var(--text-muted)] hover:bg-[var(--bg-item)] hover:text-[var(--text-main)]'}
@@ -151,47 +177,55 @@ const Sidebar: React.FC<SidebarProps> = ({
              Действия
           </div>
 
-          <button 
-            onClick={() => { onStartFocus(); }}
-            className="w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-[var(--text-muted)] hover:bg-[var(--bg-item)] hover:text-[var(--text-main)] transition-all group"
-          >
-             <Clock size={20} className="group-hover:text-orange-400 transition-colors" />
-             <span className="text-sm font-bold">Фокус-Таймер</span>
-          </button>
-
-          <button 
-            onClick={() => { onOpenTrash(); }}
-            className="w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-[var(--text-muted)] hover:bg-[var(--bg-item)] hover:text-red-400 transition-all group"
-          >
-             <Trash2 size={20} className="group-hover:text-red-400 transition-colors" />
-             <span className="text-sm font-bold">Корзина</span>
-          </button>
+          {actionItems.map((item) => {
+            const isActive = currentView === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => handleItemClick(item)}
+                className={`
+                  w-full flex items-center gap-4 px-4 py-3 rounded-2xl transition-all duration-200 group relative overflow-hidden
+                  ${isActive 
+                    ? 'bg-[var(--accent)] text-[var(--text-on-accent)] shadow-lg shadow-[var(--accent-glow)]' 
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-item)] hover:text-[var(--text-main)]'}
+                `}
+              >
+                {isActive && (
+                   <div className="absolute inset-0 bg-gradient-to-r from-white/20 to-transparent opacity-30 pointer-events-none" />
+                )}
+                <div className={`transition-transform duration-300 ${isActive ? 'scale-110' : 'group-hover:scale-110'}`}>
+                  {item.icon}
+                </div>
+                <span className="text-sm font-bold tracking-wide">{item.label}</span>
+                {isActive && (
+                  <div className="ml-auto w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_10px_white]" />
+                )}
+              </button>
+            );
+          })}
 
         </nav>
 
-        {/* User Profile Footer */}
-        <div className="p-4 mt-auto pb-8 md:pb-4">
-           <div className="glass-panel p-4 rounded-3xl border border-[var(--border-color)] bg-[var(--bg-card)]/50 relative overflow-hidden group">
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 pointer-events-none"></div>
-              
-              <div className="flex items-center gap-3 mb-3">
-                 <div className="w-10 h-10 rounded-full bg-[var(--bg-item)] border border-[var(--border-color)] flex items-center justify-center text-[var(--text-main)] font-black text-sm">
+        {/* User Profile Footer - Compact */}
+        <div className="p-4 mt-auto shrink-0 border-t border-[var(--border-color)]">
+           <div className="flex items-center justify-between px-2">
+              <button 
+                 onClick={onOpenSettings} 
+                 title="Настройки аккаунта"
+                 className="flex border-2 border-transparent hover:border-[var(--accent)] rounded-full transition-all"
+              >
+                 <div className="w-10 h-10 rounded-full bg-[var(--bg-item)] flex items-center justify-center text-[var(--text-main)] font-black text-sm">
                    {userName.charAt(0).toUpperCase()}
                  </div>
-                 <div className="min-w-0 overflow-hidden">
-                    <p className="text-sm font-bold text-[var(--text-main)] truncate">{userName}</p>
-                    <p className="text-[10px] text-[var(--text-muted)] truncate">Pro Plan Active</p>
-                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                 <button onClick={() => { onOpenSettings(); }} className="py-2 bg-[var(--bg-item)] rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-white/5 transition-all">
-                    <Settings size={16} />
-                 </button>
-                 <button onClick={handleLogout} className="py-2 bg-[var(--bg-item)] rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/10 transition-all">
-                    <LogOut size={16} />
-                 </button>
-              </div>
+              </button>
+              
+              <button 
+                 onClick={handleLogout} 
+                 title="Выйти"
+                 className="p-2.5 rounded-xl text-[var(--text-muted)] hover:bg-red-500/10 hover:text-red-400 transition-colors"
+              >
+                 <LogOut size={18} />
+              </button>
            </div>
         </div>
 

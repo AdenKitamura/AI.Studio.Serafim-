@@ -28,13 +28,15 @@ const NavigationPill: React.FC<NavigationPillProps> = ({
   centerAction
 }) => {
   return (
-    <div className="fixed bottom-6 left-0 w-full z-50 flex justify-center pointer-events-none pb-[env(safe-area-inset-bottom)]">
-      <div className="pointer-events-auto relative flex items-center justify-between gap-1 p-2 rounded-[2.5rem] bg-black/90 backdrop-blur-[40px] border border-white/5 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.8)] transition-all duration-300 w-[90%] max-w-sm">
+    <div className="fixed bottom-6 inset-x-0 mx-auto z-50 flex justify-center pointer-events-none pb-[env(safe-area-inset-bottom)] px-4 transition-all duration-300">
+      <div className="pointer-events-auto relative flex items-center justify-between gap-1 p-2 rounded-[2.5rem] bg-black/90 backdrop-blur-[40px] border border-white/10 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.8)] transition-all duration-300 w-full max-w-sm">
         
         {/* 1. Menu (Fixed Left) */}
         <button 
           onClick={onOpenMenu}
-          className="w-12 h-12 rounded-full flex items-center justify-center text-[var(--text-on-accent)]/40 hover:text-[var(--text-on-accent)] transition-colors active:scale-95 hover:bg-white/5"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-[var(--text-on-accent)]/40 hover:text-[var(--text-on-accent)] transition-colors active:scale-95 hover:bg-white/5 cursor-pointer"
+          title="Меню"
+          aria-label="Меню"
         >
           <Menu size={22} strokeWidth={2.5} />
         </button>

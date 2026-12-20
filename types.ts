@@ -5,7 +5,7 @@ declare global {
   }
 }
 
-// Enums and Basic Types first
+// Enums anфd Basic Types first
 export enum Priority {
   LOW = 'Low',
   MEDIUM = 'Medium',
@@ -14,7 +14,8 @@ export enum Priority {
 
 export type ChatCategory = 'general' | 'strategy' | 'productivity' | 'learning' | 'mental';
 export type LinkType = 'related' | 'cause' | 'effect' | 'hypothesis' | 'blocker';
-export type ViewState = 'dashboard' | 'chat' | 'journal' | 'thoughts' | 'planner' | 'settings' | 'projects' | 'analytics';
+export type ViewState = 'dashboard' | 'chat' | 'journal' | 'thoughts' | 'memories' | 'planner' | 'settings' | 'projects' | 'analytics';
+export type MemoryCategory = 'identity' | 'people' | 'work' | 'health' | 'places' | 'preferences' | 'other';
 export type ThemeKey = 'emerald' | 'amber' | 'neon' | 'ocean' | 'obsidian' | 'crimson' | 'cloud' | 'paper' | 'deep-purple' | 'matrix' | 'cyber-sunset' | 'mint' | 'latte' | 'turquoise' | 'ash';
 export type FontFamily = 'JetBrains Mono' | 'Inter' | 'SF Pro Text' | 'Roboto' | 'Outfit' | 'Space Grotesk' | 'Playfair Display' | 'Fira Code' | 'system-ui';
 export type IconWeight = '1px' | '1.5px' | '2px' | '2.5px' | '3px';
@@ -53,9 +54,18 @@ export interface Project {
   title: string;
   description?: string;
   color: string;
-  createdAt: string;
+  createdAt: number;
   columns?: ProjectColumn[];
   boards?: ProjectBoard[];
+  embedding?: number[];
+}
+
+export type TaskStatus = 'todo' | 'in_progress' | 'done';
+
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  isCompleted: boolean;
 }
 
 export interface Task {
@@ -65,11 +75,42 @@ export interface Task {
   dueDate: string | null;
   reminderTime?: string;
   isCompleted: boolean;
+  status?: TaskStatus;
   priority: Priority;
   projectId?: string;
   columnId?: string;
+  subtasks?: TaskSubtask[];
   attachments?: Attachment[];
-  createdAt: string;
+  createdAt: number;
+  completedAt?: string;
+  calendarEventId?: string;
+  embedding?: number[];
+}
+
+export interface AnalyticsAIReport {
+  title: string;
+  summary: string;
+  strengths: string[];
+  bottlenecks: string[];
+  recommendations: string[];
+  generatedAt: string;
+  productivityScore: number;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  quantity?: string;
+  checked: boolean;
+  updatedAt: number;
+}
+
+export interface ThoughtSection {
+  id: string;
+  title: string;
+  content: string;
+  mode?: 'text' | 'checklist';
+  items?: ChecklistItem[];
 }
 
 export interface Thought {
@@ -82,8 +123,8 @@ export interface Thought {
   projectId?: string;
   boardId?: string;
   category?: string;
-  sections?: { id: string; title: string; content: string; }[];
-  createdAt: string;
+  sections?: ThoughtSection[];
+  createdAt: number;
   x?: number;
   y?: number;
   width?: number;
@@ -100,6 +141,7 @@ export interface Thought {
     taskStatus?: boolean;
     imageSrc?: string;
   };
+  embedding?: number[];
 }
 
 export interface DailyReflection {
@@ -117,6 +159,8 @@ export interface JournalEntry {
   mood?: string;
   tags?: string[];
   reflection?: DailyReflection;
+  createdAt?: number;
+  embedding?: number[];
 }
 
 export interface Habit {
@@ -124,7 +168,7 @@ export interface Habit {
   title: string;
   color: string;
   completedDates: string[];
-  createdAt: string;
+  createdAt: number;
 }
 
 export interface ChatMessage {
@@ -133,6 +177,8 @@ export interface ChatMessage {
   content: string;
   image?: string;
   timestamp: number;
+  createdAt?: number;
+  quoteContext?: { text: string; messageId?: string; sender?: 'user' | 'model' };
 }
 
 export interface ChatSession {
@@ -142,7 +188,7 @@ export interface ChatSession {
   projectId?: string;
   messages: ChatMessage[];
   lastInteraction: number;
-  createdAt: string;
+  createdAt: number;
   summary?: string;
 }
 
@@ -150,8 +196,11 @@ export interface Memory {
   id: string;
   content: string;
   type: 'short_term' | 'long_term';
+  category?: MemoryCategory;
+  isPinned?: boolean;
   importance?: number; // 1-5
-  createdAt: string;
+  createdAt: number;
+  embedding?: number[];
 }
 
 export interface AppState {
@@ -169,3 +218,11 @@ export interface TrashItem {
   originalItem: any; // the whole object
   deletedAt: string;
 }
+
+export interface FocusConfig {
+  duration: number;
+  label?: string;
+  autoStart: boolean;
+  triggerId: number;
+}
+

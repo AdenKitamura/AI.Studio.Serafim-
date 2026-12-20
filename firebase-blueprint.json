@@ -1,0 +1,397 @@
+{
+  "entities": {
+    "Task": {
+      "title": "Task",
+      "description": "User task item with scheduling and status",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique task identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Task title",
+          "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "description": "Task description or notes"
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "ISO date string for task deadline"
+        },
+        "reminderTime": {
+          "type": "string",
+          "description": "Time reminder string"
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Whether task is completed"
+        },
+        "priority": {
+          "type": "string",
+          "description": "Task priority level",
+          "enum": ["Low", "Medium", "High"]
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Associated project ID"
+        },
+        "columnId": {
+          "type": "string",
+          "description": "Associated kanban column ID"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "title"]
+    },
+    "Thought": {
+      "title": "Thought",
+      "description": "Knowledge card, idea or node in thought space",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique thought identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "content": {
+          "type": "string",
+          "description": "Main thought text content"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Additional notes"
+        },
+        "type": {
+          "type": "string",
+          "description": "Type of thought node"
+        },
+        "author": {
+          "type": "string",
+          "description": "Author attribution"
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Associated project ID"
+        },
+        "boardId": {
+          "type": "string",
+          "description": "Associated board ID"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        },
+        "isArchived": {
+          "type": "boolean",
+          "description": "Archived status"
+        }
+      },
+      "required": ["id", "user_id", "content"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Daily journal log and reflection",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique entry identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "date": {
+          "type": "string",
+          "description": "Entry date string"
+        },
+        "content": {
+          "type": "string",
+          "description": "Journal text content"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Private notes"
+        },
+        "mood": {
+          "type": "string",
+          "description": "Recorded mood"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "date"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Project workspace grouping tasks and thoughts",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique project identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Project title",
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Project description"
+        },
+        "color": {
+          "type": "string",
+          "description": "Accent color"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "title"]
+    },
+    "Habit": {
+      "title": "Habit",
+      "description": "Habit tracker item",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique habit identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Habit title",
+          "maxLength": 200
+        },
+        "color": {
+          "type": "string",
+          "description": "Habit display color"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "title"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "AI agent conversation thread",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique session identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Session topic title"
+        },
+        "category": {
+          "type": "string",
+          "description": "Category for the session"
+        },
+        "lastInteraction": {
+          "type": "number",
+          "description": "Timestamp of the last interaction"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "title"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message in a chat session subcollection",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique message identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "role": {
+          "type": "string",
+          "description": "Message sender role",
+          "enum": ["user", "model"]
+        },
+        "content": {
+          "type": "string",
+          "description": "Message text content"
+        },
+        "timestamp": {
+          "type": "number",
+          "description": "Creation epoch timestamp"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "role", "content", "timestamp"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "AI contextual knowledge memory item",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique memory identifier"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "content": {
+          "type": "string",
+          "description": "Context content"
+        },
+        "type": {
+          "type": "string",
+          "description": "Memory duration type",
+          "enum": ["short_term", "long_term"]
+        },
+        "importance": {
+          "type": "number",
+          "description": "Importance rating from 1 to 5"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "content"]
+    },
+    "TrashItem": {
+      "title": "TrashItem",
+      "description": "Item in the recycle bin for recovery",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier matching original item"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "storeName": {
+          "type": "string",
+          "description": "Original store collection name"
+        },
+        "deletedAt": {
+          "type": "string",
+          "description": "Deletion timestamp in ISO format"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in Unix milliseconds"
+        }
+      },
+      "required": ["id", "user_id", "storeName"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile metadata and schema migration lock",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "User UID"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Owner user UID"
+        },
+        "schemaVersion": {
+          "type": "number",
+          "description": "Current database schema migration version"
+        },
+        "migratedAt": {
+          "type": "string",
+          "description": "ISO timestamp when migration completed"
+        }
+      },
+      "required": ["id", "user_id", "schemaVersion"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile metadata and migration lock"
+    },
+    "/tasks/{taskId}": {
+      "schema": "Task",
+      "description": "User tasks and reminders"
+    },
+    "/thoughts/{thoughtId}": {
+      "schema": "Thought",
+      "description": "User thoughts, knowledge graph and mindmap items"
+    },
+    "/journal/{journalId}": {
+      "schema": "JournalEntry",
+      "description": "Personal journal reflections"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Organized projects"
+    },
+    "/habits/{habitId}": {
+      "schema": "Habit",
+      "description": "Tracked user habits"
+    },
+    "/chat_sessions/{sessionId}": {
+      "schema": "ChatSession",
+      "description": "AI agent chat history and conversations"
+    },
+    "/chat_sessions/{sessionId}/messages/{msgId}": {
+      "schema": "ChatMessage",
+      "description": "Subcollection of chat messages for a session"
+    },
+    "/memories/{memoryId}": {
+      "schema": "Memory",
+      "description": "Persistent long-term memory for AI agent"
+    },
+    "/trash/{trashId}": {
+      "schema": "TrashItem",
+      "description": "Soft-deleted recyclable items"
+    }
+  }
+}
+

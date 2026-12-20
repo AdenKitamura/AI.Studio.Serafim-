@@ -51,13 +51,15 @@ export const useAppNavigation = () => {
       return; 
     }
 
-    const isAnyModalOpen = showSettings || showChatHistory || showQuotes || showTimer || isSidebarOpen || showPWAInstall || showTrash;
-    
-    // PUSH state to stack BEFORE updating UI. Replace only if switching modals.
-    if (isAnyModalOpen) {
-       window.history.replaceState({ appState: true, page: view, modal: modalName }, '', '');
-    } else {
-       window.history.pushState({ appState: true, page: view, modal: modalName }, '', '');
+    if (modalName === 'sidebar') {
+      setIsSidebarOpen(true);
+      return;
+    }
+
+    try {
+      window.history.replaceState({ appState: true, page: view, modal: modalName }, '', '');
+    } catch {
+      // safe fallback
     }
 
     setShowSettings(modalName === 'settings');
@@ -65,12 +67,11 @@ export const useAppNavigation = () => {
     setShowQuotes(modalName === 'quotes');
     setShowTimer(modalName === 'timer');
     setShowTrash(modalName === 'trash');
-    setIsSidebarOpen(modalName === 'sidebar');
     setShowPWAInstall(modalName === 'pwaInstall');
   };
 
   const closeGlobalModal = () => {
-    const wasModalOpen = showSettings || showChatHistory || showQuotes || showTimer || isSidebarOpen || showPWAInstall || showTrash;
+    const wasModalOpen = showSettings || showChatHistory || showQuotes || showTimer || showPWAInstall || showTrash;
     if (!wasModalOpen) return;
 
     setShowSettings(false);
@@ -78,19 +79,31 @@ export const useAppNavigation = () => {
     setShowQuotes(false);
     setShowTimer(false);
     setShowTrash(false);
-    setIsSidebarOpen(false);
     setShowPWAInstall(false);
 
-    // Only back if browser actually has our state
-    if (window.history.state?.appState && window.history.state?.modal) {
-        window.history.back();
+    try {
+      if (window.history.state?.appState && window.history.state?.modal) {
+        window.history.replaceState({ appState: true, page: view, modal: null }, '', '');
+      }
+    } catch {
+      // safe fallback
     }
   };
 
+  const toggleSidebar = () => {
+    setIsSidebarOpen(prev => !prev);
+  };
+
+  const closeSidebar = () => {
+    setIsSidebarOpen(false);
+  };
+
   const navigateTo = (newView: ViewState) => {
-    if (newView === view) return;
+    if (newView === view) {
+      setIsSidebarOpen(false);
+      return;
+    }
     
-    // When changing main views, we replace or push main state without modals
     setShowSettings(false);
     setShowChatHistory(false);
     setShowQuotes(false);
@@ -99,10 +112,10 @@ export const useAppNavigation = () => {
     setIsSidebarOpen(false);
     setShowPWAInstall(false);
     
-    if (view === 'dashboard') {
-      window.history.pushState({ appState: true, page: newView, modal: null }, '', '');
-    } else {
+    try {
       window.history.replaceState({ appState: true, page: newView, modal: null }, '', '');
+    } catch {
+      // safe fallback
     }
     
     setView(newView);
@@ -120,6 +133,8 @@ export const useAppNavigation = () => {
     showTrash, setShowTrash,
     openModal,
     closeGlobalModal,
+    toggleSidebar,
+    closeSidebar,
     navigateTo,
     isModalOpen: showSettings || showChatHistory || showQuotes || showTimer || showTrash
   };

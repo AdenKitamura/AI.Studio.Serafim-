@@ -1,9 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { themes } from '../themes';
 import { ThemeKey, IconWeight, GeminiModel, FontFamily } from '../types';
 import { 
   CheckCircle, Palette, Database, Download, Upload, 
-  AlertTriangle, PenTool, Zap, Brain, RefreshCw
+  AlertTriangle, PenTool, Zap, Brain, RefreshCw, Key, Eye, EyeOff, Trash2
 } from 'lucide-react';
 
 interface SettingsProps {
@@ -27,6 +27,40 @@ const Settings: React.FC<SettingsProps> = ({
     onClose, exportData, onImport, customization 
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [apiKeyInput, setApiKeyInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('serafim_gemini_api_key') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeyStatus, setApiKeyStatus] = useState<'saved' | 'removed' | null>(null);
+
+  const handleSaveApiKey = () => {
+    const cleaned = apiKeyInput.trim();
+    try {
+      if (cleaned) {
+        localStorage.setItem('serafim_gemini_api_key', cleaned);
+        setApiKeyInput(cleaned);
+        setApiKeyStatus('saved');
+      } else {
+        localStorage.removeItem('serafim_gemini_api_key');
+        setApiKeyInput('');
+        setApiKeyStatus('removed');
+      }
+      setTimeout(() => setApiKeyStatus(null), 2500);
+    } catch {}
+  };
+
+  const handleClearApiKey = () => {
+    try {
+      localStorage.removeItem('serafim_gemini_api_key');
+    } catch {}
+    setApiKeyInput('');
+    setApiKeyStatus('removed');
+    setTimeout(() => setApiKeyStatus(null), 2500);
+  };
 
   const handleExport = () => {
     const dataStr = JSON.stringify(exportData, null, 2);
@@ -155,8 +189,8 @@ const Settings: React.FC<SettingsProps> = ({
                   className={`flex-1 py-4 rounded-xl flex flex-col items-center justify-center gap-2 transition-all ${geminiModel === 'flash' ? 'bg-[var(--bg-main)] shadow-md border border-[var(--border-color)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-item)]'}`}
               >
                   <Zap size={20} className={geminiModel === 'flash' ? 'text-yellow-500' : 'opacity-50'} />
-                  <span className={`text-[10px] font-black uppercase tracking-widest ${geminiModel === 'flash' ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)]'}`}>Gemini 3 Flash</span>
-                  <span className="text-[9px] text-[var(--text-muted)] opacity-60">Быстрая</span>
+                  <span className={`text-[10px] font-black uppercase tracking-widest ${geminiModel === 'flash' ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)]'}`}>Gemini 4 Hydrogen</span>
+                  <span className="text-[9px] text-[var(--text-muted)] opacity-60">Быстрая и умная</span>
               </button>
               
               <button 
@@ -164,9 +198,63 @@ const Settings: React.FC<SettingsProps> = ({
                   className={`flex-1 py-4 rounded-xl flex flex-col items-center justify-center gap-2 transition-all ${geminiModel === 'pro' ? 'bg-[var(--bg-main)] shadow-md border border-[var(--border-color)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-item)]'}`}
               >
                   <Brain size={20} className={geminiModel === 'pro' ? 'text-purple-500' : 'opacity-50'} />
-                  <span className={`text-[10px] font-black uppercase tracking-widest ${geminiModel === 'pro' ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)]'}`}>Gemini 3.1 Pro</span>
-                  <span className="text-[9px] text-[var(--text-muted)] opacity-60">Умная</span>
+                  <span className={`text-[10px] font-black uppercase tracking-widest ${geminiModel === 'pro' ? 'text-[var(--text-main)]' : 'text-[var(--text-muted)]'}`}>Hydrogen Deep</span>
+                  <span className="text-[9px] text-[var(--text-muted)] opacity-60">Глубокий анализ</span>
               </button>
+          </div>
+        </section>
+
+        {/* --- GEMINI API KEY --- */}
+        <section>
+          <div className="flex items-center justify-between mb-4 px-2">
+            <div className="flex items-center gap-3">
+              <Key size={16} className="text-[var(--accent)]" />
+              <h3 className="text-xs font-black text-[var(--text-muted)] uppercase tracking-widest">Gemini API Key</h3>
+            </div>
+            {apiKeyStatus === 'saved' && (
+              <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-wider">Сохранено</span>
+            )}
+            {apiKeyStatus === 'removed' && (
+              <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Удалено</span>
+            )}
+          </div>
+          <div className="glass-panel p-3 rounded-2xl flex items-center gap-2">
+            <div className="relative flex-1">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="AIza..."
+                aria-label="Gemini API Key"
+                className="w-full bg-[var(--bg-main)] border border-[var(--border-color)] rounded-xl pl-3 pr-9 py-2 text-xs text-[var(--text-main)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey((prev) => !prev)}
+                aria-label={showApiKey ? 'Скрыть ключ' : 'Показать ключ'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors"
+              >
+                {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
+            {apiKeyInput && (
+              <button
+                type="button"
+                onClick={handleClearApiKey}
+                title="Очистить ключ"
+                aria-label="Очистить ключ"
+                className="p-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-rose-500 transition-colors"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSaveApiKey}
+              className="px-3.5 py-2 bg-[var(--accent)] text-[var(--text-on-accent)] rounded-xl text-[10px] font-black uppercase tracking-wider hover:opacity-90 active:scale-95 transition-all shrink-0"
+            >
+              Сохранить
+            </button>
           </div>
         </section>
 
@@ -208,6 +296,38 @@ const Settings: React.FC<SettingsProps> = ({
                       <div className="w-4 h-4 rounded-full border border-current" style={{ borderWidth: w.id }}></div>
                   </button>
               ))}
+          </div>
+        </section>
+
+        {/* --- GOOGLE WORKSPACE --- */}
+        <section>
+          <div className="flex items-center gap-3 mb-4 px-2">
+            <RefreshCw size={16} className="text-emerald-400" />
+            <h3 className="text-xs font-black text-[var(--text-muted)] uppercase tracking-widest">Google Workspace</h3>
+          </div>
+
+          <div className="glass-panel p-5 rounded-3xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-[var(--text-main)]">Google Календарь</h4>
+                <p className="text-[10px] text-[var(--text-muted)] opacity-70 mt-0.5">
+                  Push-напоминания и уведомления встреч даже при закрытом приложении
+                </p>
+              </div>
+              <button
+                onClick={async () => {
+                  try {
+                    const { connectGoogleServices } = await import('../services/googleService');
+                    await connectGoogleServices();
+                  } catch (e: any) {
+                    console.warn('Google Workspace connect error:', e);
+                  }
+                }}
+                className="px-3.5 py-2 bg-[var(--accent)] text-[var(--text-on-accent)] font-bold text-xs uppercase tracking-wider rounded-xl hover:opacity-90 active:scale-95 transition-all shadow-md"
+              >
+                Подключить
+              </button>
+            </div>
           </div>
         </section>
 

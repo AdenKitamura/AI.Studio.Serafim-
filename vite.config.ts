@@ -1,9 +1,18 @@
-import path from "path"
+import path from "path";
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  server: {
+    port: 3000,
+    host: '0.0.0.0',
+    hmr: process.env.DISABLE_HMR !== 'true',
+  },
+  define: {
+    'process.env.GEMINI_API_KEY': JSON.stringify(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || ''),
+    'process.env.VITE_GEMINI_API_KEY': JSON.stringify(process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || ''),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./"),
@@ -12,51 +21,68 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate', // Приложение само обновится, если выйдет новая версия
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg'], // любые статические файлы
+      registerType: 'autoUpdate',
+      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'],
       manifest: {
-        id: "serafim-os-v4",
+        id: "/",
         name: "Serafim OS",
         short_name: "Serafim",
-        description: "Digital Second Brain and AI Mentor",
-        theme_color: "#000000",
-        background_color: "#000000",
+        description: "Second Brain OS with AI Mentor, Task Management and Zettelkasten.",
+        theme_color: "#090d16",
+        background_color: "#090d16",
         display: "standalone",
-        orientation: "portrait",
+        start_url: "/",
+        scope: "/",
+        orientation: "any",
         icons: [
           {
-            src: "/icon-192.png",
+            src: "/apple-touch-icon.png?v=5",
+            sizes: "180x180",
+            type: "image/png",
+            purpose: "any"
+          },
+          {
+            src: "/icon-192.png?v=5",
             sizes: "192x192",
             type: "image/png",
             purpose: "any"
           },
           {
-            src: "/icon-512.png",
+            src: "/icon-512.png?v=5",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "any"
+          },
+          {
+            src: "/icon-512.png?v=5",
             sizes: "512x512",
             type: "image/png",
             purpose: "maskable"
           }
         ]
       },
-      // Вот эта настройка - это сердце оффлайна
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'], // Кэшируем ВСЁ
-        cleanupOutdatedCaches: true, // Удаляем старый кэш, чтобы не забивать память телефона
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
-            // Кэшируем запросы к внешним шрифтам (например, Google Fonts)
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'google-fonts-cache',
               expiration: {
                 maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365 // 1 год
+                maxAgeSeconds: 60 * 60 * 24 * 365
               },
               cacheableResponse: { statuses: [0, 200] }
             }
           }
         ]
+      },
+      devOptions: {
+        enabled: true,
+        type: 'module'
       }
     })
   ]

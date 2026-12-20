@@ -1,10 +1,11 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Thought, Attachment } from '../types';
+import { createPortal } from 'react-dom';
+import { Thought, Attachment, ThoughtSection, ChecklistItem } from '../types';
 import { 
   Brain, Lightbulb, Plus, Trash2, Quote as QuoteIcon, Library, Download, X, User, 
   Link as LinkIcon, File as FileIcon, Globe, Paperclip, Network, BookOpen, Save,
-  Image as ImageIcon, FileText, LayoutDashboard, Menu, Mic, Hash, Tag, Folder, ChevronDown, Search
+  Image as ImageIcon, FileText, LayoutDashboard, Menu, Mic, Hash, Tag, Folder, ChevronDown, ChevronRight, Search, Check, ListChecks
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale/ru';
@@ -30,9 +31,18 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
   const [newUrl, setNewUrl] = useState('');
   const [tagInput, setTagInput] = useState('');
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
+  const [quickItemInputs, setQuickItemInputs] = useState<Record<string, string>>({});
+  const [expandedBoughtSections, setExpandedBoughtSections] = useState<Record<string, boolean>>({});
   
   const fileInputRef = useRef<HTMLInputElement>(null);
   const diaryFileInputRef = useRef<HTMLInputElement>(null);
+  const lastEditTimestampRef = useRef<number>(0);
+  const hasUnsavedChangesRef = useRef<boolean>(false);
+
+  const markLocalEdit = () => {
+    lastEditTimestampRef.current = Date.now();
+    hasUnsavedChangesRef.current = true;
+  };
 
   useBackHandler(!!viewingThought, () => setViewingThought(null));
   useBackHandler(isAdding, () => setIsAdding(false));
@@ -56,11 +66,12 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
       .map(([tag]) => tag);
   }, [thoughts]);
 
-  // Auto-save effect
+  // Auto-save effect (only when user actually made local changes)
   useEffect(() => {
-    if (!viewingThought || !onUpdate) return;
+    if (!viewingThought || !onUpdate || !hasUnsavedChangesRef.current) return;
 
     const timeoutId = setTimeout(() => {
+      hasUnsavedChangesRef.current = false;
       onUpdate(viewingThought.id, {
         content: viewingThought.content,
         notes: viewingThought.notes,
@@ -73,16 +84,193 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
     return () => clearTimeout(timeoutId);
   }, [viewingThought, onUpdate]);
 
-  // Reset active section when opening a thought
+  // Sync local viewingThought (title, sections, notes, tags, attachments) when incoming thought changes externally (e.g., AI edits)
+  useEffect(() => {
+    if (!viewingThought?.id) return;
+    const latestThought = thoughts.find(t => t.id === viewingThought.id);
+    if (!latestThought) return;
+
+    const syncIfChanged = () => {
+      const isDifferent =
+        latestThought.content !== viewingThought.content ||
+        latestThought.notes !== viewingThought.notes ||
+        JSON.stringify(latestThought.sections || []) !== JSON.stringify(viewingThought.sections || []) ||
+        JSON.stringify(latestThought.tags || []) !== JSON.stringify(viewingThought.tags || []) ||
+        JSON.stringify(latestThought.attachments || []) !== JSON.stringify(viewingThought.attachments || []);
+
+      if (isDifferent) {
+        hasUnsavedChangesRef.current = false;
+        setViewingThought(latestThought);
+      }
+    };
+
+    const msSinceLastEdit = Date.now() - lastEditTimestampRef.current;
+    if (msSinceLastEdit > 1500) {
+      syncIfChanged();
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (Date.now() - lastEditTimestampRef.current > 1500) {
+        syncIfChanged();
+      }
+    }, 1500 - msSinceLastEdit + 50);
+
+    return () => clearTimeout(timer);
+  }, [thoughts, viewingThought]);
+
+  // Reset active section and local checklist UI drafts when opening a thought
   useEffect(() => {
     if (viewingThought?.id) {
       const firstSectionId = viewingThought.sections?.[0]?.id || 'default';
       setActiveSectionId(firstSectionId);
+      setQuickItemInputs({});
+      setExpandedBoughtSections({});
     }
   }, [viewingThought?.id]);
 
+  const getEffectiveSections = (thought: Thought): ThoughtSection[] => {
+    if (thought.sections && thought.sections.length > 0) {
+      return thought.sections;
+    }
+    return [{ id: 'default', title: 'Заметки', content: thought.notes || '', mode: 'text' }];
+  };
+
+  const persistSectionsOptimistic = (nextSections: ThoughtSection[], extraUpdates?: Partial<Thought>) => {
+    if (!viewingThought) return;
+    lastEditTimestampRef.current = Date.now();
+    hasUnsavedChangesRef.current = false;
+    const nextThought: Thought = {
+      ...viewingThought,
+      sections: nextSections,
+      ...(extraUpdates || {})
+    };
+    setViewingThought(nextThought);
+    if (onUpdate) {
+      onUpdate(viewingThought.id, {
+        sections: nextSections,
+        ...(extraUpdates || {})
+      });
+    }
+  };
+
+  const handleToggleSectionMode = (sectionId: string, targetMode: 'text' | 'checklist') => {
+    if (!viewingThought) return;
+    const sections = getEffectiveSections(viewingThought);
+    const nextSections = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      if (targetMode === 'checklist') {
+        const hasItems = Array.isArray(sec.items) && sec.items.length > 0;
+        if (!hasItems && sec.content?.trim()) {
+          const now = Date.now();
+          const parsedItems: ChecklistItem[] = sec.content
+            .split(/\r?\n/)
+            .map(line => line.trim())
+            .filter(Boolean)
+            .map((line, idx) => {
+              const checkedMatch = line.match(/^\[([xX])\]\s*(.+)$/);
+              if (checkedMatch) {
+                return {
+                  id: crypto.randomUUID(),
+                  text: checkedMatch[2].trim(),
+                  checked: true,
+                  updatedAt: now + idx
+                };
+              }
+              const cleaned = line.replace(/^(?:[-*•]|\[ \])\s*/, '').trim();
+              return {
+                id: crypto.randomUUID(),
+                text: cleaned || line,
+                checked: false,
+                updatedAt: now + idx
+              };
+            });
+          return { ...sec, mode: 'checklist' as const, items: parsedItems };
+        }
+        return { ...sec, mode: 'checklist' as const, items: sec.items || [] };
+      }
+      return { ...sec, mode: 'text' as const };
+    });
+    persistSectionsOptimistic(nextSections);
+  };
+
+  const handleToggleChecklistItem = (sectionId: string, itemId: string) => {
+    if (!viewingThought) return;
+    const sections = getEffectiveSections(viewingThought);
+    const now = Date.now();
+    const nextSections = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      const items = (sec.items || []).map(item =>
+        item.id === itemId ? { ...item, checked: !item.checked, updatedAt: now } : item
+      );
+      return { ...sec, mode: 'checklist' as const, items };
+    });
+    persistSectionsOptimistic(nextSections);
+  };
+
+  const handleAddChecklistItem = (sectionId: string) => {
+    if (!viewingThought) return;
+    const raw = (quickItemInputs[sectionId] || '').trim();
+    if (!raw) return;
+    const sections = getEffectiveSections(viewingThought);
+    const now = Date.now();
+    const newItem: ChecklistItem = {
+      id: crypto.randomUUID(),
+      text: raw,
+      checked: false,
+      updatedAt: now
+    };
+    const nextSections = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      return {
+        ...sec,
+        mode: 'checklist' as const,
+        items: [...(sec.items || []), newItem]
+      };
+    });
+    setQuickItemInputs(prev => ({ ...prev, [sectionId]: '' }));
+    persistSectionsOptimistic(nextSections);
+  };
+
+  const handleDeleteChecklistItem = (sectionId: string, itemId: string) => {
+    if (!viewingThought) return;
+    const sections = getEffectiveSections(viewingThought);
+    const nextSections = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      return {
+        ...sec,
+        items: (sec.items || []).filter(item => item.id !== itemId)
+      };
+    });
+    persistSectionsOptimistic(nextSections);
+  };
+
+  const handleClearBoughtInSection = (sectionId: string) => {
+    if (!viewingThought) return;
+    const sections = getEffectiveSections(viewingThought);
+    const nextSections = sections.map(sec => {
+      if (sec.id !== sectionId) return sec;
+      return {
+        ...sec,
+        items: (sec.items || []).filter(item => !item.checked)
+      };
+    });
+    persistSectionsOptimistic(nextSections);
+  };
+
+  const handleClearBoughtInNote = () => {
+    if (!viewingThought) return;
+    const sections = getEffectiveSections(viewingThought);
+    const nextSections = sections.map(sec => ({
+      ...sec,
+      items: sec.items ? sec.items.filter(item => !item.checked) : sec.items
+    }));
+    persistSectionsOptimistic(nextSections);
+  };
+
   const handleClose = () => {
-      if (viewingThought && onUpdate) {
+      if (viewingThought && onUpdate && hasUnsavedChangesRef.current) {
+          hasUnsavedChangesRef.current = false;
           // Force immediate save before closing
           onUpdate(viewingThought.id, {
             content: viewingThought.content,
@@ -131,11 +319,12 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
       const reader = new FileReader();
       reader.onload = () => { 
         const newAtt: Attachment = { 
-          id: Date.now().toString(), 
+          id: crypto.randomUUID(), 
           type: file.type.startsWith('image/') ? 'image' : 'file', 
           content: reader.result as string, 
           name: file.name 
         }; 
+        markLocalEdit();
         setViewingThought(prev => prev ? ({ ...prev, attachments: [...(prev.attachments || []), newAtt] }) : null); 
       };
       reader.readAsDataURL(file);
@@ -152,7 +341,12 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
     const matchesSearch = !query || 
       t.content.toLowerCase().includes(query) || 
       t.notes?.toLowerCase().includes(query) ||
-      t.tags?.some(tag => tag.toLowerCase().includes(query));
+      t.tags?.some(tag => tag.toLowerCase().includes(query)) ||
+      t.sections?.some(sec =>
+        sec.title?.toLowerCase().includes(query) ||
+        sec.content?.toLowerCase().includes(query) ||
+        sec.items?.some(item => item.text.toLowerCase().includes(query))
+      );
 
     return matchesTag && matchesSearch;
   });
@@ -197,6 +391,7 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
     const existingTags = viewingThought.tags || [];
     const uniqueTags = [...new Set([...existingTags, ...contentTags])];
 
+    markLocalEdit();
     setViewingThought({
       ...viewingThought,
       content: newText,
@@ -209,6 +404,7 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
       const normalizedTag = tag.trim().toLowerCase();
       if (!normalizedTag || viewingThought.tags?.includes(normalizedTag)) return;
       
+      markLocalEdit();
       setViewingThought({
           ...viewingThought,
           tags: [...(viewingThought.tags || []), normalizedTag]
@@ -217,6 +413,7 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
 
   const removeTagFromViewingThought = (tagToRemove: string) => {
       if (!viewingThought) return;
+      markLocalEdit();
       setViewingThought({
           ...viewingThought,
           tags: viewingThought.tags?.filter(t => t !== tagToRemove) || []
@@ -224,14 +421,22 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
   };
 
   return (
-    <div className="flex flex-col h-full bg-[var(--bg-main)]">
+    <div className="flex flex-col h-full bg-transparent">
       {/* Header with Search and Tags */}
-      <div className="sticky top-0 z-40 bg-[var(--bg-main)]/95 backdrop-blur-xl border-b border-[var(--border-color)] px-6 py-4 flex flex-col gap-4 transition-all duration-200 mt-2">
-        <div className="flex justify-between items-center gap-4">
-          <div className="flex items-center gap-3 shrink-0">
-            <h2 className="text-3xl font-black text-[var(--text-main)] tracking-tighter uppercase leading-none">Память</h2>
+      <div className="sticky top-0 z-40 app-header-blur border-b border-[var(--border-color)] px-4 sm:px-8 py-4 flex flex-col gap-3 transition-all duration-200" style={{ backgroundColor: 'var(--bg-main)' }}>
+        <div className="flex justify-between items-center gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button 
+              onClick={openMenu}
+              className="p-2 rounded-xl bg-[var(--bg-item)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors cursor-pointer"
+              title="Меню"
+              aria-label="Меню"
+            >
+              <Menu size={20} />
+            </button>
+            <h2 className="text-2xl sm:text-3xl font-black text-[var(--text-main)] tracking-tighter uppercase leading-none">Заметки</h2>
             <div className="p-1.5 rounded-full bg-[var(--bg-item)] border border-[var(--border-color)] text-[var(--text-muted)]">
-              <Lightbulb size={16} />
+              <FileText size={16} />
             </div>
           </div>
           
@@ -241,7 +446,7 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
              <input 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Поиск мыслей..."
+                placeholder="Поиск заметок..."
                 className="w-full bg-[var(--bg-item)] border border-[var(--border-color)] rounded-xl py-2 pl-10 pr-4 text-sm text-[var(--text-main)] outline-none focus:border-[var(--accent)] transition-all"
              />
              {searchQuery && (
@@ -281,7 +486,7 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
       <div className="flex-1 overflow-y-auto p-6 no-scrollbar pb-32">
         <div className="columns-1 md:columns-2 lg:columns-3 gap-4 space-y-4">
           {filteredThoughts.map(t => (
-            <div key={t.id} onClick={() => setViewingThought(t)} className="break-inside-avoid group bg-[var(--bg-item)] border border-[var(--border-color)] rounded-3xl p-6 relative hover:border-[var(--accent)]/30 transition-all cursor-pointer hover:bg-[var(--bg-item)]/80 shadow-sm">
+            <div key={t.id} onClick={() => { hasUnsavedChangesRef.current = false; lastEditTimestampRef.current = 0; setViewingThought(t); }} className="break-inside-avoid group bg-[var(--bg-item)] border border-[var(--border-color)] rounded-3xl p-6 relative hover:border-[var(--accent)]/30 transition-all cursor-pointer hover:bg-[var(--bg-item)]/80 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
                   <div className={`p-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-color)] ${t.type === 'link' ? 'text-blue-500' : t.type === 'file' ? 'text-amber-500' : 'text-[var(--accent)]'}`}>
@@ -312,9 +517,45 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
                   <Download size={14} className="text-[var(--text-muted)]"/>
                 </div>
               ) : (
-                <p className="text-sm text-[var(--text-main)]/80 leading-relaxed font-serif whitespace-pre-wrap">
-                  {renderContentWithLinks(t.content)}
-                </p>
+                <div>
+                  <p className="text-sm text-[var(--text-main)]/80 leading-relaxed font-serif whitespace-pre-wrap">
+                    {renderContentWithLinks(t.content)}
+                  </p>
+                  {(() => {
+                    const checklistSections = (t.sections || []).filter(s => s.mode === 'checklist' && Array.isArray(s.items) && s.items.length > 0);
+                    if (checklistSections.length === 0) return null;
+                    const allItems = checklistSections.flatMap(s => s.items || []);
+                    const activeItems = allItems.filter(i => !i.checked);
+                    const doneCount = allItems.length - activeItems.length;
+                    return (
+                      <div className="mt-3 pt-3 border-t border-[var(--border-color)]/60 space-y-1.5">
+                        {activeItems.slice(0, 4).map(item => (
+                          <div key={item.id} className="flex items-center justify-between gap-2 text-xs text-[var(--text-main)]/80">
+                            <span className="flex items-center gap-2 truncate">
+                              <span className="w-3.5 h-3.5 rounded border border-[var(--accent)]/60 shrink-0 inline-block" />
+                              <span className="truncate">{item.text}</span>
+                            </span>
+                            {item.quantity && (
+                              <span className="text-[10px] font-bold text-[var(--accent)] bg-[var(--bg-main)] px-1.5 py-0.5 rounded border border-[var(--border-color)] shrink-0">
+                                {item.quantity}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                        {activeItems.length > 4 && (
+                          <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                            + ещё {activeItems.length - 4}
+                          </p>
+                        )}
+                        {doneCount > 0 && (
+                          <p className="text-[10px] font-bold text-[var(--text-muted)] opacity-75">
+                            Куплено: {doneCount} / {allItems.length}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
               )}
               
               {t.tags && t.tags.length > 0 && (
@@ -344,17 +585,17 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
       />
 
       {/* Add Modal */}
-      {isAdding && (
-        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in">
-          <div className="bg-[var(--bg-main)] w-full max-w-md p-8 rounded-[3rem] border border-[var(--border-color)] shadow-2xl animate-in zoom-in-95">
-            <div className="flex justify-between items-center mb-8">
+      {isAdding && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[1000] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto animate-in fade-in" onClick={resetForm}>
+          <div className="bg-[#0d0d0d] w-full max-w-md my-auto max-h-[90dvh] overflow-y-auto p-6 sm:p-8 rounded-[2.5rem] border border-[var(--border-color)] shadow-2xl animate-in zoom-in-95" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
               <h3 className="text-lg font-black uppercase tracking-tighter text-[var(--text-main)]">Новая Идея</h3>
-              <button onClick={resetForm} className="text-[var(--text-muted)] hover:text-[var(--text-main)]"><X size={24}/></button>
+              <button onClick={resetForm} className="text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer"><X size={22}/></button>
             </div>
             
             <div className="flex bg-[var(--bg-item)] p-1 rounded-2xl mb-6 border border-[var(--border-color)]">
               {[{ id: 'thought', label: 'Мысль', icon: <Brain size={14}/> }, { id: 'link', label: 'Ссылка', icon: <LinkIcon size={14}/> }, { id: 'file', label: 'Файл', icon: <Paperclip size={14}/> }].map(opt => (
-                <button key={opt.id} onClick={() => setAddType(opt.id as any)} className={`flex-1 py-3 rounded-xl flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-all ${addType === opt.id ? 'bg-[var(--accent)] text-[var(--text-on-accent)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}>
+                <button key={opt.id} onClick={() => setAddType(opt.id as any)} className={`flex-1 py-3 rounded-xl flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${addType === opt.id ? 'bg-[var(--accent)] text-[var(--text-on-accent)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}>
                   {opt.icon} {opt.label}
                 </button>
               ))}
@@ -382,19 +623,20 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
                   <div className="flex gap-2">
                     <input value={tagInput} onChange={e => setTagInput(e.target.value)} placeholder="Теги (через запятую)..." className="flex-1 bg-[var(--bg-item)] border border-[var(--border-color)] rounded-2xl p-4 text-sm text-[var(--text-main)] focus:border-[var(--accent)] outline-none"/>
                   </div>
-                  <button onClick={handleManualAdd} className="w-full py-4 bg-[var(--accent)] text-[var(--text-on-accent)] rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-[var(--accent)]/20 active:scale-95 transition-all">
+                  <button onClick={handleManualAdd} className="w-full py-4 bg-[var(--accent)] text-[var(--text-on-accent)] rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-[var(--accent)]/20 active:scale-95 transition-all cursor-pointer">
                     Добавить
                   </button>
                 </>
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Edit/View Modal - Auto-save enabled */}
-      {viewingThought && (
-          <div className="fixed inset-0 z-[150] bg-[var(--bg-main)]/95 backdrop-blur-2xl flex flex-col animate-in slide-in-from-bottom-10">
+      {viewingThought && typeof document !== 'undefined' && createPortal(
+          <div className="fixed inset-0 z-[1000] bg-[var(--bg-main)]/95 backdrop-blur-2xl flex flex-col animate-in slide-in-from-bottom-10" style={{ backgroundColor: 'var(--bg-main)' }}>
               <div className="p-6 border-b border-[var(--border-color)] flex justify-between items-center">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-[var(--bg-item)] text-[var(--accent)] rounded-xl border border-[var(--border-color)]">
@@ -461,90 +703,307 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
 
                 <div className="mb-8">
                   <div className="flex items-center gap-2 mb-4 overflow-x-auto no-scrollbar pb-2">
-                    {(viewingThought.sections || [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '' }]).map((section, idx) => (
-                      <button
-                        key={section.id}
-                        onClick={() => {
-                           if (!viewingThought.sections) {
-                             setViewingThought({
-                               ...viewingThought,
-                               sections: [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '' }]
-                             });
-                           }
-                           setActiveSectionId(section.id);
-                        }}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all border ${
-                          (activeSectionId === section.id || (!activeSectionId && idx === 0)) 
-                            ? 'bg-[var(--accent)] text-[var(--text-on-accent)] border-[var(--accent)] shadow-md' 
-                            : 'bg-[var(--bg-item)] text-[var(--text-muted)] border-[var(--border-color)] hover:bg-[var(--bg-item)]/80'
-                        }`}
-                      >
-                        {section.title}
-                      </button>
-                    ))}
+                    {(viewingThought.sections && viewingThought.sections.length > 0 ? viewingThought.sections : [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '', mode: 'text' as const }]).map((section, idx) => {
+                      const activeCount = section.mode === 'checklist' ? (section.items || []).filter(i => !i.checked).length : 0;
+                      return (
+                        <button
+                          key={section.id}
+                          onClick={() => {
+                             if (!viewingThought.sections || viewingThought.sections.length === 0) {
+                               setViewingThought({
+                                 ...viewingThought,
+                                 sections: [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '', mode: 'text' }]
+                               });
+                             }
+                             setActiveSectionId(section.id);
+                          }}
+                          className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all border flex items-center gap-1.5 cursor-pointer ${
+                            (activeSectionId === section.id || (!activeSectionId && idx === 0)) 
+                              ? 'bg-[var(--accent)] text-[var(--text-on-accent)] border-[var(--accent)] shadow-md' 
+                              : 'bg-[var(--bg-item)] text-[var(--text-muted)] border-[var(--border-color)] hover:bg-[var(--bg-item)]/80'
+                          }`}
+                        >
+                          {section.mode === 'checklist' && <ListChecks size={13} />}
+                          <span>{section.title}</span>
+                          {section.mode === 'checklist' && activeCount > 0 && (
+                            <span className="opacity-75 text-[10px]">({activeCount})</span>
+                          )}
+                        </button>
+                      );
+                    })}
                     <button 
                       onClick={() => {
-                        const newSection = { id: Date.now().toString(), title: 'Новый раздел', content: '' };
-                        const currentSections = viewingThought.sections || [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '' }];
+                        const newSection: ThoughtSection = { id: crypto.randomUUID(), title: 'Новый раздел', content: '', mode: 'text' };
+                        const currentSections = viewingThought.sections && viewingThought.sections.length > 0
+                          ? viewingThought.sections
+                          : [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '', mode: 'text' as const }];
+                        markLocalEdit();
                         setViewingThought({
                           ...viewingThought,
                           sections: [...currentSections, newSection]
                         });
                         setActiveSectionId(newSection.id);
                       }}
-                      className="px-3 py-2 rounded-xl bg-[var(--bg-item)] text-[var(--text-muted)] hover:text-[var(--text-main)] border border-[var(--border-color)] transition-all"
+                      className="px-3 py-2 rounded-xl bg-[var(--bg-item)] text-[var(--text-muted)] hover:text-[var(--text-main)] border border-[var(--border-color)] transition-all cursor-pointer"
                     >
                       <Plus size={14} />
                     </button>
                   </div>
 
                   {(() => {
-                    const sections = (viewingThought.sections && viewingThought.sections.length > 0) 
-                        ? viewingThought.sections 
-                        : [{ id: 'default', title: 'Заметки', content: viewingThought.notes || '' }];
-                    
+                    const sections = getEffectiveSections(viewingThought);
                     const activeSection = sections.find(s => s.id === activeSectionId) || sections[0];
                     
                     if (!activeSection) return null; // Extra safety
 
+                    const sectionMode: 'text' | 'checklist' = activeSection.mode === 'checklist' ? 'checklist' : 'text';
+                    const sectionItems = activeSection.items || [];
+                    const activeItems = sectionItems.filter(it => !it.checked);
+                    const checkedItems = sectionItems.filter(it => it.checked);
+                    const totalCheckedInNote = sections.reduce(
+                      (acc, sec) => acc + (sec.items ? sec.items.filter(it => it.checked).length : 0),
+                      0
+                    );
+                    const isBoughtExpanded = Boolean(expandedBoughtSections[activeSection.id]);
+
                     return (
                       <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-                        <input 
-                          value={activeSection.title || ''}
-                          onChange={(e) => {
-                            const newSections = sections.map(s => s.id === activeSection.id ? { ...s, title: e.target.value } : s);
-                            setViewingThought({ ...viewingThought, sections: newSections });
-                          }}
-                          className="bg-transparent text-xs font-black uppercase text-[var(--text-muted)] tracking-widest mb-2 outline-none w-full hover:text-[var(--text-main)] focus:text-[var(--accent)] transition-colors"
-                          placeholder="НАЗВАНИЕ РАЗДЕЛА"
-                        />
-                        <textarea 
-                          value={activeSection.content || ''} 
-                          onChange={(e) => {
-                            const newSections = sections.map(s => s.id === activeSection.id ? { ...s, content: e.target.value } : s);
-                            setViewingThought({ 
-                              ...viewingThought, 
-                              sections: newSections,
-                              notes: activeSection.id === 'default' ? e.target.value : viewingThought.notes 
-                            });
-                          }} 
-                          className="w-full h-[40vh] bg-transparent text-lg text-[var(--text-main)] outline-none resize-none leading-relaxed font-serif placeholder-[var(--text-muted)]/30" 
-                          placeholder="Пишите здесь... Используйте #теги" 
-                        />
-                        <div className="flex justify-end mt-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                          <input 
+                            value={activeSection.title || ''}
+                            onChange={(e) => {
+                              const newSections = sections.map(s => s.id === activeSection.id ? { ...s, title: e.target.value } : s);
+                              markLocalEdit();
+                              setViewingThought({ ...viewingThought, sections: newSections });
+                            }}
+                            className="bg-transparent text-xs font-black uppercase text-[var(--text-muted)] tracking-widest outline-none flex-1 min-w-[140px] hover:text-[var(--text-main)] focus:text-[var(--accent)] transition-colors"
+                            placeholder="НАЗВАНИЕ РАЗДЕЛА"
+                          />
+
+                          <div className="flex items-center bg-[var(--bg-item)] p-1 rounded-xl border border-[var(--border-color)] shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSectionMode(activeSection.id, 'text')}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                                sectionMode === 'text'
+                                  ? 'bg-[var(--accent)] text-[var(--text-on-accent)] shadow-sm'
+                                  : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                              }`}
+                            >
+                              <FileText size={12} />
+                              Текст
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSectionMode(activeSection.id, 'checklist')}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer ${
+                                sectionMode === 'checklist'
+                                  ? 'bg-[var(--accent)] text-[var(--text-on-accent)] shadow-sm'
+                                  : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                              }`}
+                            >
+                              <ListChecks size={12} />
+                              Чек-лист
+                            </button>
+                          </div>
+                        </div>
+
+                        {sectionMode === 'checklist' ? (
+                          <div className="space-y-3">
+                            {/* Active checklist items */}
+                            <div className="space-y-2">
+                              {activeItems.length === 0 && checkedItems.length === 0 && (
+                                <div className="py-8 text-center rounded-2xl border border-dashed border-[var(--border-color)] text-xs font-bold uppercase tracking-widest text-[var(--text-muted)]/70">
+                                  Список пуст — добавьте первый пункт ниже
+                                </div>
+                              )}
+
+                              {activeItems.map(item => (
+                                <div
+                                  key={item.id}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => handleToggleChecklistItem(activeSection.id, item.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleToggleChecklistItem(activeSection.id, item.id);
+                                    }
+                                  }}
+                                  className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-[var(--bg-item)] border border-[var(--border-color)] hover:border-[var(--accent)]/40 active:scale-[0.99] transition-all flex items-center gap-3.5 cursor-pointer select-none group"
+                                >
+                                  <span className="w-6 h-6 rounded-lg border-2 border-[var(--accent)]/60 bg-[var(--bg-main)] flex items-center justify-center shrink-0 transition-colors group-hover:border-[var(--accent)]" />
+                                  <span className="flex-1 min-w-0 text-sm sm:text-base font-medium text-[var(--text-main)] break-words">
+                                    {item.text}
+                                  </span>
+                                  {item.quantity && (
+                                    <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[var(--bg-main)] border border-[var(--border-color)] text-[var(--accent)] shrink-0">
+                                      {item.quantity}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteChecklistItem(activeSection.id, item.id);
+                                    }}
+                                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-500 transition-colors shrink-0 cursor-pointer"
+                                    title="Удалить пункт"
+                                    aria-label="Удалить пункт"
+                                  >
+                                    <X size={15} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Quick input at bottom of active list */}
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                handleAddChecklistItem(activeSection.id);
+                              }}
+                              className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[var(--bg-item)]/60 border border-dashed border-[var(--border-color)] focus-within:border-[var(--accent)] focus-within:bg-[var(--bg-item)] transition-all"
+                            >
+                              <Plus size={16} className="text-[var(--accent)] shrink-0" />
+                              <input
+                                value={quickItemInputs[activeSection.id] || ''}
+                                onChange={(e) =>
+                                  setQuickItemInputs(prev => ({
+                                    ...prev,
+                                    [activeSection.id]: e.target.value
+                                  }))
+                                }
+                                placeholder="+ Добавить пункт..."
+                                enterKeyHint="done"
+                                className="flex-1 bg-transparent text-sm sm:text-base text-[var(--text-main)] placeholder-[var(--text-muted)]/60 outline-none py-1.5"
+                              />
+                              {(quickItemInputs[activeSection.id] || '').trim() && (
+                                <button
+                                  type="submit"
+                                  className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--text-on-accent)] text-[10px] font-black uppercase tracking-wider shrink-0 cursor-pointer"
+                                >
+                                  Добавить
+                                </button>
+                              )}
+                            </form>
+
+                            {/* Collapsible spoiler Куплено (N) + Clear bought */}
+                            {checkedItems.length > 0 && (
+                              <div className="pt-2 border-t border-[var(--border-color)]/60">
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedBoughtSections(prev => ({
+                                        ...prev,
+                                        [activeSection.id]: !prev[activeSection.id]
+                                      }))
+                                    }
+                                    className="flex items-center gap-1.5 py-1.5 text-xs font-black uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-main)] transition-colors cursor-pointer"
+                                  >
+                                    {isBoughtExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                                    <span>Куплено ({checkedItems.length})</span>
+                                  </button>
+
+                                  <div className="flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleClearBoughtInSection(activeSection.id)}
+                                      className="text-[10px] font-black uppercase tracking-wider text-rose-400 hover:text-rose-500 transition-colors cursor-pointer"
+                                    >
+                                      Очистить купленное
+                                    </button>
+                                    {totalCheckedInNote > checkedItems.length && (
+                                      <button
+                                        type="button"
+                                        onClick={handleClearBoughtInNote}
+                                        className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-rose-500 transition-colors cursor-pointer"
+                                      >
+                                        Во всей заметке ({totalCheckedInNote})
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isBoughtExpanded && (
+                                  <div className="space-y-1.5 animate-in fade-in duration-200">
+                                    {checkedItems.map(item => (
+                                      <div
+                                        key={item.id}
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => handleToggleChecklistItem(activeSection.id, item.id)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            handleToggleChecklistItem(activeSection.id, item.id);
+                                          }
+                                        }}
+                                        className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[var(--bg-item)]/40 border border-[var(--border-color)]/60 hover:border-[var(--accent)]/30 active:scale-[0.99] transition-all flex items-center gap-3.5 cursor-pointer select-none"
+                                      >
+                                        <span className="w-6 h-6 rounded-lg bg-[var(--accent)] text-[var(--text-on-accent)] flex items-center justify-center shrink-0">
+                                          <Check size={14} strokeWidth={3} />
+                                        </span>
+                                        <span className="flex-1 min-w-0 text-sm sm:text-base text-[var(--text-muted)] line-through break-words">
+                                          {item.text}
+                                        </span>
+                                        {item.quantity && (
+                                          <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-[var(--bg-main)]/60 border border-[var(--border-color)]/60 text-[var(--text-muted)] line-through shrink-0">
+                                            {item.quantity}
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleDeleteChecklistItem(activeSection.id, item.id);
+                                          }}
+                                          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-500 transition-colors shrink-0 cursor-pointer"
+                                          title="Удалить пункт"
+                                          aria-label="Удалить пункт"
+                                        >
+                                          <X size={15} />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <textarea 
+                            value={activeSection.content || ''} 
+                            onChange={(e) => {
+                              const newSections = sections.map(s => s.id === activeSection.id ? { ...s, content: e.target.value } : s);
+                              markLocalEdit();
+                              setViewingThought({ 
+                                ...viewingThought, 
+                                sections: newSections,
+                                notes: activeSection.id === 'default' ? e.target.value : viewingThought.notes 
+                              });
+                            }} 
+                            className="w-full h-[40vh] bg-transparent text-lg text-[var(--text-main)] outline-none resize-none leading-relaxed font-serif placeholder-[var(--text-muted)]/30" 
+                            placeholder="Пишите здесь... Используйте #теги" 
+                          />
+                        )}
+
+                        <div className="flex justify-end mt-3">
                            <button 
                              onClick={() => {
                                if (confirm('Удалить этот раздел?')) {
                                  const newSections = sections.filter(s => s.id !== activeSection.id);
                                  // Ensure we don't end up with empty sections
                                  if (newSections.length === 0) {
-                                     newSections.push({ id: 'default', title: 'Заметки', content: '' });
+                                     newSections.push({ id: 'default', title: 'Заметки', content: '', mode: 'text' });
                                  }
-                                 setViewingThought({ ...viewingThought, sections: newSections });
+                                 markLocalEdit();
+                                 setViewingThought({ ...viewingThought, sections: newSections, notes: newSections[0]?.content || '' });
                                  setActiveSectionId(newSections[0].id);
                                }
                              }}
-                             className="text-[10px] text-[var(--text-muted)] hover:text-rose-500 uppercase font-bold tracking-widest"
+                             className="text-[10px] text-[var(--text-muted)] hover:text-rose-500 uppercase font-bold tracking-widest cursor-pointer"
                            >
                              Удалить раздел
                            </button>
@@ -557,9 +1016,11 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
                 <div>
                   <div className="flex justify-between items-center mb-4 border-t border-[var(--border-color)] pt-6">
                     <label className="text-[10px] font-black uppercase text-[var(--text-muted)] tracking-widest">Материалы</label>
-                    <button onClick={() => diaryFileInputRef.current?.click()} className="text-[10px] font-bold uppercase text-[var(--accent)] hover:text-[var(--text-main)] transition-colors">
-                      + Добавить файл
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button onClick={() => diaryFileInputRef.current?.click()} className="text-[10px] font-bold uppercase text-[var(--accent)] hover:text-[var(--text-main)] transition-colors">
+                        + Загрузить файл
+                      </button>
+                    </div>
                     <input type="file" ref={diaryFileInputRef} className="hidden" onChange={handleDiaryAttachment} />
                   </div>
                   
@@ -568,7 +1029,7 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
                       <div key={idx} className="flex items-center gap-3 p-3 bg-[var(--bg-item)] rounded-xl border border-[var(--border-color)]">
                         {att.type === 'image' ? <ImageIcon size={20} className="text-purple-500"/> : <FileText size={20} className="text-[var(--text-muted)]"/>}
                         <span className="text-xs font-bold text-[var(--text-main)] truncate flex-1">{att.name}</span>
-                        <button onClick={() => setViewingThought({...viewingThought, attachments: viewingThought.attachments?.filter((_, i) => i !== idx)})} className="text-[var(--text-muted)] hover:text-rose-500">
+                        <button onClick={() => { markLocalEdit(); setViewingThought({...viewingThought, attachments: viewingThought.attachments?.filter((_, i) => i !== idx)}); }} className="text-[var(--text-muted)] hover:text-rose-500">
                           <X size={14}/>
                         </button>
                       </div>
@@ -576,7 +1037,8 @@ const ThoughtsView: React.FC<ThoughtsViewProps> = ({ thoughts, onAdd, onUpdate, 
                   </div>
                 </div>
               </div>
-          </div>
+          </div>,
+          document.body
       )}
     </div>
   );

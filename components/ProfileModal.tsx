@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AppState, ThemeKey, FontFamily, IconWeight, TextureType, GeminiModel } from '../types';
 import Settings from './Settings';
-import SystemUpdates from './SystemUpdates';
 import { 
   X, Settings as SettingsIcon, HardDrive, 
-  CheckCircle, LogOut, User, Terminal, Wifi, Cloud, Activity, Globe, PlugZap, GitPullRequest
+  CheckCircle, LogOut, User, Terminal, Cloud, Activity, Globe, PlugZap, RefreshCw
 } from 'lucide-react';
-import { supabase } from '../services/supabaseClient';
+import { auth, db } from '../services/firebaseClient';
+import { doc, getDocFromServer } from 'firebase/firestore';
+import { signOut, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { logger, SystemLog } from '../services/logger';
-import { connectGoogleServices } from '../services/googleService';
+import { connectGoogleServices, isGoogleConnected, WORKSPACE_SCOPES, setCachedAccessToken, disconnectGoogleAccount } from '../services/googleService';
+import { dbService } from '../services/dbService';
 
 interface ProfileModalProps {
   appState: AppState;
@@ -35,16 +37,16 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     appState, userName, currentTheme, setTheme, geminiModel, setGeminiModel,
     onClose, onImport, customization, session, hasAiKey
 }) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'settings' | 'console' | 'updates'>('general');
-  const [devMode, setDevMode] = useState(localStorage.getItem('serafim_dev_mode') === 'true');
-  const [devClicks, setDevClicks] = useState(0);
+  const [activeTab, setActiveTab] = useState<'general' | 'settings' | 'console'>('general');
   const [storageInfo, setStorageInfo] = useState<{ used: string, total: string, percent: number, rawQuota: number } | null>(null);
   const [logs, setLogs] = useState<SystemLog[]>([]);
   const [connectionStatus, setConnectionStatus] = useState({
-      supabase: 'checking',
+      firebase: 'checking',
       gemini: 'checking',
       google: 'checking'
   });
+  const [isSyncing, setIsSyncing] = useState(false);
+  const isGuestMode = session?.user?.id === 'guest-local-user' || session?.user?.isGuest;
   
   const logsEndRef = useRef<HTMLDivElement>(null);
   
@@ -83,33 +85,88 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   // Connection Check
   useEffect(() => {
       const checkConnections = async () => {
-          const { error } = await supabase.from('tasks').select('id').limit(1);
-          const sbStatus = error ? 'error' : 'connected';
+          if (!isGuestMode && session?.user?.id) {
+              try {
+                  await getDocFromServer(doc(db, 'test', 'connection'));
+                  setConnectionStatus(prev => ({ ...prev, firebase: 'connected' }));
+              } catch (e) {
+                  setConnectionStatus(prev => ({ ...prev, firebase: 'error' }));
+              }
+          } else {
+              setConnectionStatus(prev => ({ ...prev, firebase: 'local active' }));
+          }
           const gemStatus = hasAiKey ? 'connected' : 'disconnected';
-          const googleStatus = session?.provider_token ? 'connected' : 'disconnected';
+          
+          const googleStatus = isGoogleConnected() ? 'connected' : 'disconnected';
 
-          setConnectionStatus({
-              supabase: sbStatus,
+          setConnectionStatus(prev => ({
+              ...prev,
               gemini: gemStatus,
               google: googleStatus
-          });
+          }));
       };
       
-      if (activeTab === 'console') {
-          checkConnections();
-      }
-  }, [activeTab, session, hasAiKey]);
+      checkConnections();
+
+      const handleTokenChange = (e: any) => {
+        setConnectionStatus(prev => ({ ...prev, google: e.detail?.isConnected ? 'connected' : 'disconnected' }));
+      };
+      window.addEventListener('google_token_changed', handleTokenChange);
+      return () => {
+        window.removeEventListener('google_token_changed', handleTokenChange);
+      };
+  }, [activeTab, session, hasAiKey, isGuestMode]);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    localStorage.removeItem('serafim_auth_mode');
+    localStorage.removeItem('google_access_token');
+    disconnectGoogleAccount();
+    await signOut(auth);
     window.location.reload();
+  };
+
+  const handleConnectCloud = async () => {
+    try {
+      const provider = new GoogleAuthProvider();
+      for (const scope of WORKSPACE_SCOPES) {
+        provider.addScope(scope);
+      }
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const result = await signInWithPopup(auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        setCachedAccessToken(credential.accessToken);
+      }
+      setConnectionStatus(prev => ({ ...prev, google: 'connected', firebase: 'connected' }));
+    } catch (e: any) {
+      console.warn('Connect Cloud error:', e);
+    }
+  };
+
+  const handleManualSync = async () => {
+    if (!session?.user?.id || isGuestMode) return;
+    setIsSyncing(true);
+    try {
+      await Promise.all([
+        dbService.saveAll('tasks', appState.tasks),
+        dbService.saveAll('thoughts', appState.thoughts),
+        dbService.saveAll('journal', appState.journal),
+        dbService.saveAll('projects', appState.projects),
+        dbService.saveAll('habits', appState.habits),
+      ]);
+    } catch (e: any) {
+      console.warn('Sync error:', e);
+    } finally {
+      setIsSyncing(false);
+    }
   };
   
   const handleConnectGoogle = async () => {
       try {
           await connectGoogleServices();
+          setConnectionStatus(prev => ({ ...prev, google: 'connected' }));
       } catch (e) {
-          alert('Не удалось подключить сервисы Google');
+          console.warn('Connect Google error:', e);
       }
   };
 
@@ -166,11 +223,6 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                 <button onClick={() => setActiveTab('console')} className={`flex-1 min-w-[80px] py-2.5 rounded-lg text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${activeTab === 'console' ? 'bg-[var(--bg-main)] text-[var(--text-main)] shadow-md border border-[var(--border-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}>
                     <Terminal size={14} /> Консоль
                 </button>
-                {devMode && (
-                  <button onClick={() => setActiveTab('updates')} className={`flex-1 min-w-[80px] py-2.5 rounded-lg text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${activeTab === 'updates' ? 'bg-[var(--bg-main)] text-[var(--text-main)] shadow-md border border-[var(--border-color)]' : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'}`}>
-                      <GitPullRequest size={14} /> Обновления
-                  </button>
-                )}
             </div>
         </div>
 
@@ -183,27 +235,35 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                     
                     {/* User Card */}
                     <div className="glass-panel p-6 rounded-[2rem] text-center border border-[var(--border-color)]">
-                        <div 
-                          className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto border border-emerald-500/20 mb-4 animate-in zoom-in cursor-pointer"
-                          onClick={() => {
-                            const newClicks = devClicks + 1;
-                            setDevClicks(newClicks);
-                            if (newClicks >= 5) {
-                              const newDevMode = !devMode;
-                              setDevMode(newDevMode);
-                              localStorage.setItem('serafim_dev_mode', newDevMode.toString());
-                              setDevClicks(0);
-                              alert(newDevMode ? 'Developer Mode Enabled' : 'Developer Mode Disabled');
-                            }
-                          }}
-                        >
-                            <CheckCircle size={40} className="text-emerald-500" />
+                        <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto border border-emerald-500/20 mb-4 animate-in zoom-in">
+                            <CheckCircle size={40} className={isGuestMode ? 'text-amber-400' : 'text-emerald-500'} />
                         </div>
-                        <h2 className="text-xl font-black text-[var(--text-main)]">Serafim Identity</h2>
-                        <p className="text-[10px] font-bold uppercase text-emerald-500 tracking-widest mt-1 mb-6">Авторизован</p>
+                        <h2 className="text-xl font-black text-[var(--text-main)]">{isGuestMode ? 'Автономный режим' : 'Serafim Identity'}</h2>
+                        <p className={`text-[10px] font-bold uppercase tracking-widest mt-1 mb-6 ${isGuestMode ? 'text-amber-400' : 'text-emerald-500'}`}>
+                          {isGuestMode ? 'Локальное хранилище (Offline Ready)' : 'Firestore Cloud Sync Активен'}
+                        </p>
+
+                        {/* Quick Switch / Migration Action */}
+                        {isGuestMode ? (
+                          <button 
+                            onClick={handleConnectCloud}
+                            className="w-full mb-3 py-3.5 bg-emerald-500 text-black font-black text-xs uppercase tracking-widest rounded-xl hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 shadow-lg"
+                          >
+                            <Cloud size={16} /> Подключить Google Cloud Sync
+                          </button>
+                        ) : (
+                          <button 
+                            onClick={handleManualSync}
+                            disabled={isSyncing}
+                            className="w-full mb-3 py-3 bg-[var(--bg-item)] border border-[var(--border-color)] text-[var(--text-main)] font-bold text-xs uppercase tracking-widest rounded-xl hover:border-emerald-500/50 transition-all flex items-center justify-center gap-2"
+                          >
+                            <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
+                            {isSyncing ? 'Синхронизация...' : 'Синхронизировать данные с Firestore'}
+                          </button>
+                        )}
                         
-                        <button onClick={handleLogout} className="w-full py-4 bg-rose-500/10 text-rose-500 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-rose-500 hover:text-[var(--text-on-accent)] transition-all flex items-center justify-center gap-2">
-                            <LogOut size={16} /> Выйти из системы
+                        <button onClick={handleLogout} className="w-full py-3 bg-rose-500/10 text-rose-500 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-rose-500 hover:text-white transition-all flex items-center justify-center gap-2">
+                            <LogOut size={16} /> Сменить аккаунт / Выйти
                         </button>
                     </div>
 
@@ -287,10 +347,10 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                           <div className="flex items-center justify-between p-3 bg-[var(--bg-main)] rounded-xl border border-[var(--border-color)]">
                               <div className="flex items-center gap-3">
                                   <Cloud size={14} className="text-emerald-500" />
-                                  <span className="text-[10px] font-bold text-[var(--text-main)]">Supabase DB</span>
+                                  <span className="text-[10px] font-bold text-[var(--text-main)]">Firebase DB</span>
                               </div>
-                              <div className={`flex items-center gap-2 text-[9px] font-black uppercase ${statusColor(connectionStatus.supabase)}`}>
-                                  {connectionStatus.supabase} {statusIcon(connectionStatus.supabase)}
+                              <div className={`flex items-center gap-2 text-[9px] font-black uppercase ${statusColor(connectionStatus.firebase)}`}>
+                                  {connectionStatus.firebase} {statusIcon(connectionStatus.firebase)}
                               </div>
                           </div>
 
@@ -356,13 +416,6 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                       </div>
                   </div>
 
-              </div>
-            )}
-
-            {/* --- UPDATES TAB --- */}
-            {activeTab === 'updates' && devMode && (
-              <div className="p-6 h-full overflow-y-auto no-scrollbar pb-32">
-                <SystemUpdates />
               </div>
             )}
         </div>
